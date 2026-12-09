@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+web/node_modules/
+proxy/node_modules/
+
+# Build outputs
+web/dist/
+dist/
+
+# Secrets & Environment files (NEVER commit real API keys or internal IPs!)
+.env
+.env.*
+proxy/.env
+proxy/.env.*
+web/.env
+web/.env.*
+!.env.example
+!proxy/.env.example
+!web/.env.example
+
+# Exported / local ERP data dumps (keep confidential company data out of git)
+*.csv
+*.xlsx
+*.xls
+data/
+dumps/
+*.log
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

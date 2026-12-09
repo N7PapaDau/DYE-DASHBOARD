@@ -1,0 +1,13 @@
+{
+  "name": "dye-plan-proxy",
+  "version": "1.0.0",
+  "description": "Zero-dependency local/intranet intermediary proxy for Dyeing Plan ERP Report API (keeps API key & internal IP out of GitHub)",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

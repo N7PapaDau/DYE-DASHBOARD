@@ -1,0 +1,53 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --topbar-height: 49px;
+    --sidebar-bg: #fafafa;
+    --card-bg: #ffffff;
+    --muted-bg: #f4f4f5;
+    --border-color: #e4e4e7;
+    --text-primary: #09090b;
+    --text-muted: #71717a;
+  }
+
+  .dark {
+    --sidebar-bg: #0c0c0e;
+    --card-bg: #141416;
+    --muted-bg: #1f1f23;
+    --border-color: #27272a;
+    --text-primary: #fafafa;
+    --text-muted: #a1a1aa;
+  }
+
+  html,
+  body {
+    background-color: var(--sidebar-bg);
+    color: var(--text-primary);
+    font-family: 'Geist', 'Noto Sans KR', system-ui, -apple-system, sans-serif;
+    letter-spacing: -0.015em;
+    text-rendering: optimizeLegibility;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Carbon-style thin unobtrusive scrollbars */
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: #d4d4d8;
+  border-radius: 9999px;
+}
+.dark *::-webkit-scrollbar-thumb {
+  background: #3f3f46;
+}
