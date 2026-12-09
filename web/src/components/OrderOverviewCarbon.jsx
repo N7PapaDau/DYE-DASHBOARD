@@ -743,326 +743,286 @@ export default function OrderOverviewCarbon({
         />
       </div>
 
-      {/* Row 2: Unified Fabric Warehouse & Order Mass-Balance Cards (4 Balanced Cards) */}
+      {/* Row 1 Detail Table — Opens IMMEDIATELY below the 3 Core Summary Cards */}
+      {(activeCard === 'total' || activeCard === 'inbound' || activeCard === 'remaining') && (
+        <div className="rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141416] overflow-hidden">
+          {/* Carbon Table Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 mr-1">
+                {activeCard === 'total'
+                  ? t('carbon.tableTitleTotal')
+                  : activeCard === 'inbound'
+                  ? t('carbon.tableTitleInbound')
+                  : t('carbon.tableTitleRemaining')}
+              </span>
+              <span className="rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-[11px] font-medium text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+                {formatNumber(buyerRows.length)} {t('carbon.buyersUnit')}
+              </span>
+
+              {/* Search Buyer */}
+              <div className="relative ml-1">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={t('carbon.searchOrders')}
+                  className="h-8 w-52 rounded-lg border border-zinc-200 bg-white pl-8 pr-2.5 text-xs text-zinc-900 placeholder-zinc-400 focus:border-zinc-400 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+                />
+              </div>
+
+              {/* Status Filter */}
+              <div className="relative inline-flex items-center">
+                <SlidersHorizontal className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-zinc-500" />
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="h-8 rounded-lg border border-zinc-200 bg-zinc-50 pl-8 pr-3 text-xs font-medium text-zinc-700 hover:bg-zinc-100 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 cursor-pointer"
+                >
+                  <option value="ALL">{t('status')}: {t('all')}</option>
+                  <option value="COMPLETED">{t('carbon.statusCompleted')}</option>
+                  <option value="IN_PROGRESS">{t('carbon.statusInProgress')}</option>
+                  <option value="NOT_STARTED">{t('carbon.statusNotStarted')}</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Right Toolbar Icons */}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={cycleSort}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 cursor-pointer"
+              >
+                <ArrowUpDown className="h-3.5 w-3.5" />
+                <span>{sortLabels[sortBy]}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                title={t('exportCsv')}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">CSV</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveCard(null)}
+                title={t('closePanel')}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-500 hover:bg-zinc-50 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Buyer-Grouped Carbon Table */}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-[13px]">
+              <thead>
+                <tr className="border-b border-zinc-200 text-xs font-medium text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+                  <th className="py-2.5 pl-4 pr-3 font-medium">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Building2 className="h-3.5 w-3.5 text-zinc-400" />
+                      {t('buyerName')}
+                    </span>
+                  </th>
+                  <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
+                    <span className="inline-flex items-center justify-end gap-1.5">
+                      <Hash className="h-3.5 w-3.5 text-zinc-400" />
+                      {t('orders')}
+                    </span>
+                  </th>
+                  <th className="px-3 py-2.5 font-medium whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Star className="h-3.5 w-3.5 text-zinc-400" />
+                      {t('status')}
+                    </span>
+                  </th>
+                  <th className="px-3 py-2.5 font-medium whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Calendar className="h-3.5 w-3.5 text-zinc-400" />
+                      {t('carbon.shipRangeCol')}
+                    </span>
+                  </th>
+                  <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
+                    <span className="inline-flex items-center justify-end gap-1.5">
+                      <Scale className="h-3.5 w-3.5 text-zinc-400" />
+                      WgtWorksheet (kg)
+                    </span>
+                  </th>
+                  <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
+                    <span className="inline-flex items-center justify-end gap-1.5">
+                      <PackageCheck className="h-3.5 w-3.5 text-zinc-400" />
+                      {t('carbon.cardInboundLabel')} (kg)
+                    </span>
+                  </th>
+                  <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
+                    <span className="inline-flex items-center justify-end gap-1.5">
+                      <Hourglass className="h-3.5 w-3.5 text-zinc-400" />
+                      {t('carbon.remainingBalance')} (kg)
+                    </span>
+                  </th>
+                  <th className="py-2.5 pl-3 pr-4 text-right font-medium whitespace-nowrap">
+                    <span className="inline-flex items-center justify-end gap-1.5">
+                      <Percent className="h-3.5 w-3.5 text-zinc-400" />
+                      {t('pctDone')}
+                    </span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
+                {buyerRows.map((b) => {
+                  const pctClamped = Math.min(100, Math.max(0, b.pctDone));
+                  return (
+                    <tr
+                      key={b.customer}
+                      className="hover:bg-zinc-50/80 dark:hover:bg-zinc-900/60 transition-colors"
+                    >
+                      <td className="py-3 pl-4 pr-3 font-medium text-zinc-900 dark:text-zinc-100 max-w-[280px]">
+                        <div className="truncate" title={b.customer}>
+                          {b.customer}
+                        </div>
+                      </td>
+                      <td className="px-3 py-3 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
+                        {formatNumber(b.orderCount)}
+                      </td>
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <CarbonStatusBadge status={b.status} t={t} />
+                      </td>
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <span className="font-mono text-xs text-zinc-600 dark:text-zinc-400">
+                          {b.minShip && b.maxShip
+                            ? b.minShip === b.maxShip
+                              ? b.minShip
+                              : `${b.minShip} → ${b.maxShip}`
+                            : '-'}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3 text-right font-mono tabular-nums text-xs font-medium text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
+                        {formatNumber(b.wgtWorksheet, 1)}
+                      </td>
+                      <td className="px-3 py-3 text-right font-mono tabular-nums text-xs font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                        {formatNumber(b.wgtInboundWHSW, 1)}
+                      </td>
+                      <td className="px-3 py-3 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
+                        {formatNumber(b.remainingKg, 1)}
+                      </td>
+                      <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap">
+                        <div className="flex items-center justify-end gap-2.5">
+                          <div className="h-2 w-20 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+                            <div
+                              className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400 transition-all duration-500"
+                              style={{ width: `${pctClamped}%` }}
+                            />
+                          </div>
+                          <span className="w-12 text-right font-mono tabular-nums text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                            {b.pctDone.toFixed(1)}%
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {buyerRows.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="py-12 text-center text-xs text-zinc-400">
+                      {t('noData')}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+
+              {/* Grand Total Footer Row */}
+              {buyerRows.length > 0 && (
+                <tfoot>
+                  <tr className="border-t border-zinc-200 bg-zinc-50 font-semibold text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-100">
+                    <td className="py-3 pl-4 pr-3 text-xs uppercase tracking-wide">
+                      {t('carbon.totalRowLabel')} ({formatNumber(buyerRows.length)} {t('carbon.buyersUnit')})
+                    </td>
+                    <td className="px-3 py-3 text-right font-mono tabular-nums text-xs">
+                      {formatNumber(tableTotals.orders)}
+                    </td>
+                    <td className="px-3 py-3" />
+                    <td className="px-3 py-3" />
+                    <td className="px-3 py-3 text-right font-mono tabular-nums text-xs">
+                      {formatNumber(tableTotals.wgtWorksheet, 1)}
+                    </td>
+                    <td className="px-3 py-3 text-right font-mono tabular-nums text-xs text-emerald-700 dark:text-emerald-400">
+                      {formatNumber(tableTotals.wgtInboundWHSW, 1)}
+                    </td>
+                    <td className="px-3 py-3 text-right font-mono tabular-nums text-xs">
+                      {formatNumber(tableTotals.remainingKg, 1)}
+                    </td>
+                    <td className="py-3 pl-3 pr-4 text-right font-mono tabular-nums text-xs whitespace-nowrap">
+                      <div className="flex items-center justify-end gap-2.5">
+                        <div className="h-2 w-20 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-700">
+                          <div
+                            className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400 transition-all duration-500"
+                            style={{ width: `${Math.min(100, Math.max(0, tableTotals.pctDone))}%` }}
+                          />
+                        </div>
+                        <span className="w-12 text-right font-semibold">
+                          {tableTotals.pctDone.toFixed(1)}%
+                        </span>
+                      </div>
+                    </td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Row 2: Unified Fabric Warehouse & Order Mass-Balance Cards (Detail opens right below the 4 cards) */}
       <OverviewFabricAlertCards
         reconciliation={fabricReconciliation}
         fabricMode={fabricMode}
         onChangeFabricMode={setFabricMode}
         activeCard={activeCard}
         onSelectCard={toggleCard}
+        detailSlot={
+          (activeCard === 'fabric_matched' ||
+            activeCard === 'fabric_productcode' ||
+            activeCard === 'fabric_orphan' ||
+            activeCard === 'fabric_shortage') && (
+            <OverviewFabricDetailTable
+              activeCard={activeCard}
+              fabricMode={fabricMode}
+              reconciliation={fabricReconciliation}
+              sdate={sdate}
+              onClose={() => setActiveCard(null)}
+              t={t}
+            />
+          )
+        }
         t={t}
       />
-
-      {(activeCard === 'fabric_matched' ||
-        activeCard === 'fabric_productcode' ||
-        activeCard === 'fabric_orphan' ||
-        activeCard === 'fabric_shortage') && (
-        <OverviewFabricDetailTable
-          activeCard={activeCard}
-          fabricMode={fabricMode}
-          reconciliation={fabricReconciliation}
-          sdate={sdate}
-          onClose={() => setActiveCard(null)}
-          t={t}
-        />
-      )}
 
       {/* Row 3: Executive WIP & Risk Summary (Dyed Pending Sewing + Overdue -9d Alerts + Waiting Fabric) */}
       <OverviewPendingAndOverdueCarbon
         rows={rows}
-        stockByOrderId={
-          fabricMode === 'productcode'
-            ? fabricReconciliation.stockByOrderIdProd
-            : fabricReconciliation.stockByOrderIdPo
-        }
+        stockByOrderId={activeStockByOrderId}
         alertDays={alertDays}
         onNavigateSection={onNavigateSection}
         t={t}
       />
 
-      {/* 3 Carbon Donut Charts: PD vs YD, White Group vs Total, White Group Dyed + Fabric Stock */}
+      {/* Row 4: 3 Carbon Donut Charts + Inline Detail Table right below */}
       <OverviewDonutsCarbon
         rows={rows}
-        stockByOrderId={
-          fabricMode === 'productcode'
-            ? fabricReconciliation.stockByOrderIdProd
-            : fabricReconciliation.stockByOrderIdPo
-        }
+        stockByOrderId={activeStockByOrderId}
         activeCard={activeCard}
         onSelectCard={toggleCard}
         t={t}
       />
 
-      {/* Kor & Body Scrub (Bông tắm) 3-State Donuts + GSM ComposedChart with Fabric Stock */}
-      <OverviewKorScrubGsmCarbon
-        rows={rows}
-        stockByOrderId={
-          fabricMode === 'productcode'
-            ? fabricReconciliation.stockByOrderIdProd
-            : fabricReconciliation.stockByOrderIdPo
-        }
-        activeCard={activeCard}
-        selectedGsmBucket={gsmBucketFilter}
-        onSelectCard={toggleCard}
-        onSelectGsmBucket={handleSelectGsmBucket}
-        t={t}
-      />
-
-      {/* Single Detail Table Below (Opens ONLY when a card is clicked) */}
-      {!activeCard ? (
-        <div className="flex items-center justify-center rounded-xl border border-dashed border-zinc-200 bg-zinc-50/60 px-6 py-8 text-center dark:border-zinc-800 dark:bg-zinc-900/30">
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            {t('carbon.emptyDetailPrompt')}
-          </p>
-        </div>
-      ) : activeCard === 'fabric_matched' ||
-        activeCard === 'fabric_productcode' ||
-        activeCard === 'fabric_orphan' ||
-        activeCard === 'fabric_shortage' ? null : activeCard === 'kor' || activeCard === 'scrub' ? (
-        <div className="rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141416] overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                {activeCard === 'kor' ? t('carbon.tableTitleKor') : t('carbon.tableTitleScrub')}
-              </span>
-              <span className="rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-[11px] font-medium text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
-                {korScrubBatches.length} {t('carbon.totalBatches')}
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={handleExportKorScrubCsv}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 cursor-pointer"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>CSV</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveCard(null)}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-500 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-[13px]">
-              <thead>
-                <tr className="border-b border-zinc-200 text-xs font-medium text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-                  <th className="py-2.5 pl-4 pr-2 font-medium whitespace-nowrap">{t('carbon.batchesCol')}</th>
-                  <th className="px-2.5 py-2.5 font-medium whitespace-nowrap">{t('shippingDate')}</th>
-                  <th className="px-2.5 py-2.5 text-right font-medium whitespace-nowrap"># {t('orders')}</th>
-                  <th className="px-2.5 py-2.5 text-right font-medium whitespace-nowrap">Worksheet (kg)</th>
-                  <th className="px-2.5 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.deliveredSewingLabel')} (kg)</th>
-                  <th className="px-2.5 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.remainingBalance')} (kg)</th>
-                  <th className="py-2.5 pl-2.5 pr-4 text-right font-medium whitespace-nowrap">{t('pctDone')}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
-                {korScrubBatches.map((b, idx) => (
-                  <tr key={`${b.shipDate || 'inv'}-${idx}`} className="hover:bg-zinc-50/80 dark:hover:bg-zinc-900/50">
-                    <td className="py-2.5 pl-4 pr-2 whitespace-nowrap">
-                      <span className="inline-flex rounded border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
-                        {b.isInvalid ? t('carbon.invalidDateBatch') : t('carbon.batchLabel', { n: b.batchNo })}
-                      </span>
-                    </td>
-                    <td className="px-2.5 py-2.5 font-mono text-xs font-medium text-zinc-800 dark:text-zinc-200 whitespace-nowrap">
-                      {b.shipDate || b.rawDate || '-'}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400">
-                      {formatNumber(b.orderCount)}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                      {formatNumber(b.wgtWorksheet, 1)}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                      {formatNumber(b.wgtInboundWHSW, 1)}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400">
-                      {formatNumber(b.remainingKg, 1)}
-                    </td>
-                    <td className="py-2.5 pl-2.5 pr-4 text-right whitespace-nowrap">
-                      <div className="flex items-center justify-end gap-2">
-                        <div className="h-2 w-20 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
-                          <div
-                            className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400"
-                            style={{ width: `${Math.min(100, Math.max(0, b.pctDone))}%` }}
-                          />
-                        </div>
-                        <span className="w-12 text-right font-mono tabular-nums text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                          {b.pctDone.toFixed(1)}%
-                        </span>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-              {korScrubBatches.length > 0 && (
-                <tfoot>
-                  <tr className="border-t border-zinc-200 bg-zinc-50 font-semibold text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-100">
-                    <td colSpan={2} className="py-2.5 pl-4 pr-2 text-xs uppercase">
-                      {t('carbon.totalRowLabel')} ({korScrubBatches.length} {t('carbon.totalBatches')})
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs">
-                      {formatNumber(korScrubTotals.orders)}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs">
-                      {formatNumber(korScrubTotals.wgtWorksheet, 1)}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-emerald-700 dark:text-emerald-400">
-                      {formatNumber(korScrubTotals.wgtInboundWHSW, 1)}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs">
-                      {formatNumber(korScrubTotals.remainingKg, 1)}
-                    </td>
-                    <td className="py-2.5 pl-2.5 pr-4 text-right font-mono tabular-nums text-xs">
-                      {korScrubTotals.pctDone.toFixed(1)}%
-                    </td>
-                  </tr>
-                </tfoot>
-              )}
-            </table>
-          </div>
-        </div>
-      ) : activeCard === 'gsm' ? (
-        <div className="rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141416] overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                {t('carbon.tableTitleGsm')}
-              </span>
-              <select
-                value={gsmBucketFilter}
-                onChange={(e) => setGsmBucketFilter(e.target.value)}
-                className="h-8 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 font-mono text-xs font-medium text-zinc-700 hover:bg-zinc-100 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 cursor-pointer"
-              >
-                <option value="ALL">{t('carbon.allGsmGroups')}</option>
-                {GSM_BUCKETS.map((b) => (
-                  <option key={b.key} value={b.key}>
-                    GSM {b.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={handleExportGsmCsv}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 cursor-pointer"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>CSV</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveCard(null)}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-500 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto max-h-[460px]">
-            <table className="w-full text-left text-[13px]">
-              <thead className="sticky top-0 bg-white dark:bg-[#141416]">
-                <tr className="border-b border-zinc-200 text-xs font-medium text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-                  <th className="py-2.5 pl-4 pr-2 font-medium">
-                    {gsmTableData.mode === 'groups' ? t('carbon.gsmGroupCol') : t('buyerName')}
-                  </th>
-                  <th className="px-2.5 py-2.5 text-right font-medium whitespace-nowrap"># {t('orders')}</th>
-                  <th className="px-2.5 py-2.5 text-right font-medium whitespace-nowrap">Worksheet (kg)</th>
-                  <th className="px-2.5 py-2.5 text-right font-medium whitespace-nowrap">% {t('carbon.shareOfFactoryOrder')}</th>
-                  <th className="px-2.5 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.deliveredSewingLabel')} (kg)</th>
-                  <th className="px-2.5 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.remainingBalance')} (kg)</th>
-                  <th className="py-2.5 pl-2.5 pr-4 text-right font-medium whitespace-nowrap">{t('pctDone')}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
-                {gsmTableData.rows.map((g) => (
-                  <tr
-                    key={g.id}
-                    onClick={() => gsmTableData.mode === 'groups' && setGsmBucketFilter(g.id)}
-                    className={`${
-                      gsmTableData.mode === 'groups' ? 'cursor-pointer' : ''
-                    } hover:bg-zinc-50/80 dark:hover:bg-zinc-900/50`}
-                  >
-                    <td className="py-2.5 pl-4 pr-2 font-medium text-zinc-900 dark:text-zinc-100">
-                      {gsmTableData.mode === 'groups' ? (
-                        <span className="inline-flex rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-xs font-bold text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
-                          GSM {g.label}
-                        </span>
-                      ) : (
-                        <span className="truncate block max-w-[260px]" title={g.label}>{g.label}</span>
-                      )}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400">
-                      {formatNumber(g.orderCount)}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                      {formatNumber(g.wgtWorksheet, 1)}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400">
-                      {g.sharePct.toFixed(1)}%
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                      {formatNumber(g.wgtInboundWHSW, 1)}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400">
-                      {formatNumber(g.remainingKg, 1)}
-                    </td>
-                    <td className="py-2.5 pl-2.5 pr-4 text-right whitespace-nowrap">
-                      <div className="flex items-center justify-end gap-2">
-                        <div className="h-2 w-20 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
-                          <div
-                            className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400"
-                            style={{ width: `${Math.min(100, Math.max(0, g.pctDone))}%` }}
-                          />
-                        </div>
-                        <span className="w-12 text-right font-mono tabular-nums text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                          {g.pctDone.toFixed(1)}%
-                        </span>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-              {gsmTableData.totals && (
-                <tfoot>
-                  <tr className="border-t border-zinc-200 bg-zinc-50 font-semibold text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-100">
-                    <td className="py-2.5 pl-4 pr-2 text-xs uppercase">
-                      {t('carbon.totalRowLabel')}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs">
-                      {formatNumber(gsmTableData.totals.orderCount)}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs">
-                      {formatNumber(gsmTableData.totals.wgtWorksheet, 1)}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs">
-                      {gsmBucketFilter === 'ALL'
-                        ? '100.0%'
-                        : `${(stats.totalWorksheet > 0 ? (gsmTableData.totals.wgtWorksheet / stats.totalWorksheet) * 100 : 0).toFixed(1)}%`}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-emerald-700 dark:text-emerald-400">
-                      {formatNumber(gsmTableData.totals.wgtInboundWHSW, 1)}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs">
-                      {formatNumber(gsmTableData.totals.remainingKg, 1)}
-                    </td>
-                    <td className="py-2.5 pl-2.5 pr-4 text-right font-mono tabular-nums text-xs">
-                      {gsmTableData.totals.pctDone.toFixed(1)}%
-                    </td>
-                  </tr>
-                </tfoot>
-              )}
-            </table>
-          </div>
-        </div>
-      ) : activeCard === 'pdyd' ? (
+      {activeCard === 'pdyd' && (
         <div className="rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141416] overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
             <div className="flex flex-wrap items-center gap-2">
@@ -1209,7 +1169,9 @@ export default function OrderOverviewCarbon({
             </table>
           </div>
         </div>
-      ) : activeCard === 'white_total' || activeCard === 'white_dyed' ? (
+      )}
+
+      {(activeCard === 'white_total' || activeCard === 'white_dyed') && (
         <div className="rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141416] overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
             <div className="flex flex-wrap items-center gap-2">
@@ -1352,232 +1314,119 @@ export default function OrderOverviewCarbon({
             </table>
           </div>
         </div>
-      ) : (
-        <div className="rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141416] overflow-hidden">
-          {/* Carbon Table Toolbar */}
+      )}
+
+      {/* Row 5: Kor & Body Scrub (Detail opens right below Kor/Scrub) + GSM ComposedChart */}
+      <OverviewKorScrubGsmCarbon
+        rows={rows}
+        stockByOrderId={activeStockByOrderId}
+        activeCard={activeCard}
+        selectedGsmBucket={gsmBucketFilter}
+        onSelectCard={toggleCard}
+        onSelectGsmBucket={handleSelectGsmBucket}
+        korScrubDetailSlot={
+          (activeCard === 'kor' || activeCard === 'scrub') && (
+            <div className="rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141416] overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 mr-1">
-                {activeCard === 'total'
-                  ? t('carbon.tableTitleTotal')
-                  : activeCard === 'inbound'
-                  ? t('carbon.tableTitleInbound')
-                  : t('carbon.tableTitleRemaining')}
+              <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                {activeCard === 'kor' ? t('carbon.tableTitleKor') : t('carbon.tableTitleScrub')}
               </span>
               <span className="rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-[11px] font-medium text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
-                {formatNumber(buyerRows.length)} {t('carbon.buyersUnit')}
+                {korScrubBatches.length} {t('carbon.totalBatches')}
               </span>
-
-              {/* Search Buyer */}
-              <div className="relative ml-1">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder={t('carbon.searchOrders')}
-                  className="h-8 w-52 rounded-lg border border-zinc-200 bg-white pl-8 pr-2.5 text-xs text-zinc-900 placeholder-zinc-400 focus:border-zinc-400 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
-                />
-              </div>
-
-              {/* Status Filter */}
-              <div className="relative inline-flex items-center">
-                <SlidersHorizontal className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-zinc-500" />
-                <select
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  className="h-8 rounded-lg border border-zinc-200 bg-zinc-50 pl-8 pr-3 text-xs font-medium text-zinc-700 hover:bg-zinc-100 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 cursor-pointer"
-                >
-                  <option value="ALL">{t('status')}: {t('all')}</option>
-                  <option value="COMPLETED">{t('carbon.statusCompleted')}</option>
-                  <option value="IN_PROGRESS">{t('carbon.statusInProgress')}</option>
-                  <option value="NOT_STARTED">{t('carbon.statusNotStarted')}</option>
-                </select>
-              </div>
             </div>
-
-            {/* Right Toolbar Icons */}
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={cycleSort}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 cursor-pointer"
-              >
-                <ArrowUpDown className="h-3.5 w-3.5" />
-                <span>{sortLabels[sortBy]}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleExportCsv}
-                title={t('exportCsv')}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 cursor-pointer"
+                onClick={handleExportKorScrubCsv}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">CSV</span>
+                <span>CSV</span>
               </button>
-
               <button
                 type="button"
                 onClick={() => setActiveCard(null)}
-                title={t('closePanel')}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-500 hover:bg-zinc-50 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 cursor-pointer"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-500 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
 
-          {/* Buyer-Grouped Carbon Table */}
           <div className="overflow-x-auto">
             <table className="w-full text-left text-[13px]">
               <thead>
                 <tr className="border-b border-zinc-200 text-xs font-medium text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-                  <th className="py-2.5 pl-4 pr-3 font-medium">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Building2 className="h-3.5 w-3.5 text-zinc-400" />
-                      {t('buyerName')}
-                    </span>
-                  </th>
-                  <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
-                    <span className="inline-flex items-center justify-end gap-1.5">
-                      <Hash className="h-3.5 w-3.5 text-zinc-400" />
-                      {t('orders')}
-                    </span>
-                  </th>
-                  <th className="px-3 py-2.5 font-medium whitespace-nowrap">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Star className="h-3.5 w-3.5 text-zinc-400" />
-                      {t('status')}
-                    </span>
-                  </th>
-                  <th className="px-3 py-2.5 font-medium whitespace-nowrap">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Calendar className="h-3.5 w-3.5 text-zinc-400" />
-                      {t('carbon.shipRangeCol')}
-                    </span>
-                  </th>
-                  <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
-                    <span className="inline-flex items-center justify-end gap-1.5">
-                      <Scale className="h-3.5 w-3.5 text-zinc-400" />
-                      WgtWorksheet (kg)
-                    </span>
-                  </th>
-                  <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
-                    <span className="inline-flex items-center justify-end gap-1.5">
-                      <PackageCheck className="h-3.5 w-3.5 text-zinc-400" />
-                      WgtInboundWHSW (kg)
-                    </span>
-                  </th>
-                  <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
-                    <span className="inline-flex items-center justify-end gap-1.5">
-                      <Hourglass className="h-3.5 w-3.5 text-zinc-400" />
-                      {t('carbon.remainingBalance')} (kg)
-                    </span>
-                  </th>
-                  <th className="py-2.5 pl-3 pr-4 text-right font-medium whitespace-nowrap">
-                    <span className="inline-flex items-center justify-end gap-1.5">
-                      <Percent className="h-3.5 w-3.5 text-zinc-400" />
-                      {t('pctDone')}
-                    </span>
-                  </th>
+                  <th className="py-2.5 pl-4 pr-2 font-medium whitespace-nowrap">{t('carbon.batchesCol')}</th>
+                  <th className="px-2.5 py-2.5 font-medium whitespace-nowrap">{t('shippingDate')}</th>
+                  <th className="px-2.5 py-2.5 text-right font-medium whitespace-nowrap"># {t('orders')}</th>
+                  <th className="px-2.5 py-2.5 text-right font-medium whitespace-nowrap">Worksheet (kg)</th>
+                  <th className="px-2.5 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.deliveredSewingLabel')} (kg)</th>
+                  <th className="px-2.5 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.remainingBalance')} (kg)</th>
+                  <th className="py-2.5 pl-2.5 pr-4 text-right font-medium whitespace-nowrap">{t('pctDone')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
-                {buyerRows.map((b) => {
-                  const pctClamped = Math.min(100, Math.max(0, b.pctDone));
-                  return (
-                    <tr
-                      key={b.customer}
-                      className="hover:bg-zinc-50/80 dark:hover:bg-zinc-900/60 transition-colors"
-                    >
-                      <td className="py-3 pl-4 pr-3 font-medium text-zinc-900 dark:text-zinc-100 max-w-[280px]">
-                        <div className="truncate" title={b.customer}>
-                          {b.customer}
-                        </div>
-                      </td>
-                      <td className="px-3 py-3 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
-                        {formatNumber(b.orderCount)}
-                      </td>
-                      <td className="px-3 py-3 whitespace-nowrap">
-                        <CarbonStatusBadge status={b.status} t={t} />
-                      </td>
-                      <td className="px-3 py-3 whitespace-nowrap">
-                        <span className="font-mono text-xs text-zinc-600 dark:text-zinc-400">
-                          {b.minShip && b.maxShip
-                            ? b.minShip === b.maxShip
-                              ? b.minShip
-                              : `${b.minShip} → ${b.maxShip}`
-                            : '-'}
-                        </span>
-                      </td>
-                      <td className="px-3 py-3 text-right font-mono tabular-nums text-xs font-medium text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
-                        {formatNumber(b.wgtWorksheet, 1)}
-                      </td>
-                      <td className="px-3 py-3 text-right font-mono tabular-nums text-xs font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                        {formatNumber(b.wgtInboundWHSW, 1)}
-                      </td>
-                      <td className="px-3 py-3 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
-                        {formatNumber(b.remainingKg, 1)}
-                      </td>
-                      <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-2.5">
-                          <div className="h-2 w-20 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
-                            <div
-                              className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400 transition-all duration-500"
-                              style={{ width: `${pctClamped}%` }}
-                            />
-                          </div>
-                          <span className="w-12 text-right font-mono tabular-nums text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                            {b.pctDone.toFixed(1)}%
-                          </span>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-                {buyerRows.length === 0 && (
-                  <tr>
-                    <td colSpan={8} className="py-12 text-center text-xs text-zinc-400">
-                      {t('noData')}
+                {korScrubBatches.map((b, idx) => (
+                  <tr key={`${b.shipDate || 'inv'}-${idx}`} className="hover:bg-zinc-50/80 dark:hover:bg-zinc-900/50">
+                    <td className="py-2.5 pl-4 pr-2 whitespace-nowrap">
+                      <span className="inline-flex rounded border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
+                        {b.isInvalid ? t('carbon.invalidDateBatch') : t('carbon.batchLabel', { n: b.batchNo })}
+                      </span>
                     </td>
-                  </tr>
-                )}
-              </tbody>
-
-              {/* Grand Total Footer Row */}
-              {buyerRows.length > 0 && (
-                <tfoot>
-                  <tr className="border-t border-zinc-200 bg-zinc-50 font-semibold text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-100">
-                    <td className="py-3 pl-4 pr-3 text-xs uppercase tracking-wide">
-                      {t('carbon.totalRowLabel')} ({formatNumber(buyerRows.length)} {t('carbon.buyersUnit')})
+                    <td className="px-2.5 py-2.5 font-mono text-xs font-medium text-zinc-800 dark:text-zinc-200 whitespace-nowrap">
+                      {b.shipDate || b.rawDate || '-'}
                     </td>
-                    <td className="px-3 py-3 text-right font-mono tabular-nums text-xs">
-                      {formatNumber(tableTotals.orders)}
+                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400">
+                      {formatNumber(b.orderCount)}
                     </td>
-                    <td className="px-3 py-3" />
-                    <td className="px-3 py-3" />
-                    <td className="px-3 py-3 text-right font-mono tabular-nums text-xs">
-                      {formatNumber(tableTotals.wgtWorksheet, 1)}
+                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                      {formatNumber(b.wgtWorksheet, 1)}
                     </td>
-                    <td className="px-3 py-3 text-right font-mono tabular-nums text-xs text-emerald-700 dark:text-emerald-400">
-                      {formatNumber(tableTotals.wgtInboundWHSW, 1)}
+                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                      {formatNumber(b.wgtInboundWHSW, 1)}
                     </td>
-                    <td className="px-3 py-3 text-right font-mono tabular-nums text-xs">
-                      {formatNumber(tableTotals.remainingKg, 1)}
+                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400">
+                      {formatNumber(b.remainingKg, 1)}
                     </td>
-                    <td className="py-3 pl-3 pr-4 text-right font-mono tabular-nums text-xs whitespace-nowrap">
-                      <div className="flex items-center justify-end gap-2.5">
-                        <div className="h-2 w-20 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-700">
+                    <td className="py-2.5 pl-2.5 pr-4 text-right whitespace-nowrap">
+                      <div className="flex items-center justify-end gap-2">
+                        <div className="h-2 w-20 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
                           <div
-                            className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400 transition-all duration-500"
-                            style={{ width: `${Math.min(100, Math.max(0, tableTotals.pctDone))}%` }}
+                            className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400"
+                            style={{ width: `${Math.min(100, Math.max(0, b.pctDone))}%` }}
                           />
                         </div>
-                        <span className="w-12 text-right font-semibold">
-                          {tableTotals.pctDone.toFixed(1)}%
+                        <span className="w-12 text-right font-mono tabular-nums text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                          {b.pctDone.toFixed(1)}%
                         </span>
                       </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              {korScrubBatches.length > 0 && (
+                <tfoot>
+                  <tr className="border-t border-zinc-200 bg-zinc-50 font-semibold text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-100">
+                    <td colSpan={2} className="py-2.5 pl-4 pr-2 text-xs uppercase">
+                      {t('carbon.totalRowLabel')} ({korScrubBatches.length} {t('carbon.totalBatches')})
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs">
+                      {formatNumber(korScrubTotals.orders)}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs">
+                      {formatNumber(korScrubTotals.wgtWorksheet, 1)}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-emerald-700 dark:text-emerald-400">
+                      {formatNumber(korScrubTotals.wgtInboundWHSW, 1)}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs">
+                      {formatNumber(korScrubTotals.remainingKg, 1)}
+                    </td>
+                    <td className="py-2.5 pl-2.5 pr-4 text-right font-mono tabular-nums text-xs">
+                      {korScrubTotals.pctDone.toFixed(1)}%
                     </td>
                   </tr>
                 </tfoot>
@@ -1585,7 +1434,154 @@ export default function OrderOverviewCarbon({
             </table>
           </div>
         </div>
-      )}
+          )
+        }
+        t={t}
+      />
+
+      {/* Row 5B Detail Table — Opens IMMEDIATELY below the GSM Chart & Mini-Cards */}
+      {activeCard === 'gsm' ? (
+        <div className="rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141416] overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                {t('carbon.tableTitleGsm')}
+              </span>
+              <select
+                value={gsmBucketFilter}
+                onChange={(e) => setGsmBucketFilter(e.target.value)}
+                className="h-8 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 font-mono text-xs font-medium text-zinc-700 hover:bg-zinc-100 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 cursor-pointer"
+              >
+                <option value="ALL">{t('carbon.allGsmGroups')}</option>
+                {GSM_BUCKETS.map((b) => (
+                  <option key={b.key} value={b.key}>
+                    GSM {b.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleExportGsmCsv}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveCard(null)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-500 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto max-h-[460px]">
+            <table className="w-full text-left text-[13px]">
+              <thead className="sticky top-0 bg-white dark:bg-[#141416]">
+                <tr className="border-b border-zinc-200 text-xs font-medium text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+                  <th className="py-2.5 pl-4 pr-2 font-medium">
+                    {gsmTableData.mode === 'groups' ? t('carbon.gsmGroupCol') : t('buyerName')}
+                  </th>
+                  <th className="px-2.5 py-2.5 text-right font-medium whitespace-nowrap"># {t('orders')}</th>
+                  <th className="px-2.5 py-2.5 text-right font-medium whitespace-nowrap">Worksheet (kg)</th>
+                  <th className="px-2.5 py-2.5 text-right font-medium whitespace-nowrap">% {t('carbon.shareOfFactoryOrder')}</th>
+                  <th className="px-2.5 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.deliveredSewingLabel')} (kg)</th>
+                  <th className="px-2.5 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.remainingBalance')} (kg)</th>
+                  <th className="py-2.5 pl-2.5 pr-4 text-right font-medium whitespace-nowrap">{t('pctDone')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
+                {gsmTableData.rows.map((g) => (
+                  <tr
+                    key={g.id}
+                    onClick={() => gsmTableData.mode === 'groups' && setGsmBucketFilter(g.id)}
+                    className={`${
+                      gsmTableData.mode === 'groups' ? 'cursor-pointer' : ''
+                    } hover:bg-zinc-50/80 dark:hover:bg-zinc-900/50`}
+                  >
+                    <td className="py-2.5 pl-4 pr-2 font-medium text-zinc-900 dark:text-zinc-100">
+                      {gsmTableData.mode === 'groups' ? (
+                        <span className="inline-flex rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-xs font-bold text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
+                          GSM {g.label}
+                        </span>
+                      ) : (
+                        <span className="truncate block max-w-[260px]" title={g.label}>{g.label}</span>
+                      )}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400">
+                      {formatNumber(g.orderCount)}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                      {formatNumber(g.wgtWorksheet, 1)}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400">
+                      {g.sharePct.toFixed(1)}%
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                      {formatNumber(g.wgtInboundWHSW, 1)}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400">
+                      {formatNumber(g.remainingKg, 1)}
+                    </td>
+                    <td className="py-2.5 pl-2.5 pr-4 text-right whitespace-nowrap">
+                      <div className="flex items-center justify-end gap-2">
+                        <div className="h-2 w-20 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+                          <div
+                            className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400"
+                            style={{ width: `${Math.min(100, Math.max(0, g.pctDone))}%` }}
+                          />
+                        </div>
+                        <span className="w-12 text-right font-mono tabular-nums text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                          {g.pctDone.toFixed(1)}%
+                        </span>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              {gsmTableData.totals && (
+                <tfoot>
+                  <tr className="border-t border-zinc-200 bg-zinc-50 font-semibold text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-100">
+                    <td className="py-2.5 pl-4 pr-2 text-xs uppercase">
+                      {t('carbon.totalRowLabel')}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs">
+                      {formatNumber(gsmTableData.totals.orderCount)}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs">
+                      {formatNumber(gsmTableData.totals.wgtWorksheet, 1)}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs">
+                      {gsmBucketFilter === 'ALL'
+                        ? '100.0%'
+                        : `${(stats.totalWorksheet > 0 ? (gsmTableData.totals.wgtWorksheet / stats.totalWorksheet) * 100 : 0).toFixed(1)}%`}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-emerald-700 dark:text-emerald-400">
+                      {formatNumber(gsmTableData.totals.wgtInboundWHSW, 1)}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs">
+                      {formatNumber(gsmTableData.totals.remainingKg, 1)}
+                    </td>
+                    <td className="py-2.5 pl-2.5 pr-4 text-right font-mono tabular-nums text-xs">
+                      {gsmTableData.totals.pctDone.toFixed(1)}%
+                    </td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+        </div>
+      ) : !activeCard ? (
+        <div className="flex items-center justify-center rounded-xl border border-dashed border-zinc-200 bg-zinc-50/60 px-6 py-8 text-center dark:border-zinc-800 dark:bg-zinc-900/30">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            {t('carbon.emptyDetailPrompt')}
+          </p>
+        </div>
+      ) : null}
     </div>
   );
 }

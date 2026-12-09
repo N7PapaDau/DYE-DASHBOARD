@@ -36,6 +36,7 @@ export function OverviewFabricAlertCards({
   onChangeFabricMode,
   activeCard,
   onSelectCard,
+  detailSlot = null,
   t,
 }) {
   const { hasData, summary, charts } = reconciliation;
@@ -428,6 +429,9 @@ export function OverviewFabricAlertCards({
               </button>
             )}
           </div>
+
+          {/* Inline Detail Table opens IMMEDIATELY below the 4 Fabric Cards */}
+          {detailSlot}
 
           {/* High-Contrast Column + Line Inventory Summary Chart */}
           {showChart && activeChartData.length > 0 && (

@@ -23,6 +23,7 @@ export default function OverviewKorScrubGsmCarbon({
   selectedGsmBucket,
   onSelectCard,
   onSelectGsmBucket,
+  korScrubDetailSlot = null,
   t,
 }) {
   const data = useMemo(() => {
@@ -128,6 +129,9 @@ export default function OverviewKorScrubGsmCarbon({
           t={t}
         />
       </div>
+
+      {/* Inline Detail Table opens IMMEDIATELY below Kor & Body Scrub Donuts */}
+      {korScrubDetailSlot}
 
       {/* Row B: Full-Width Carbon GSM ComposedChart (Order · Delivered · Fabric Stock + Shortage Line) */}
       <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-[#18181b]">
