@@ -112,22 +112,30 @@ export default function OrderOverviewCarbon({
         map.set(key, {
           customer: key,
           orderCount: 0,
+          inboundOrderCount: 0,
           completedCount: 0,
           wgtWorksheet: 0,
           wgtInboundWHSW: 0,
+          rollInboundWHSW: 0,
+          pcsInboundWHSW: 0,
           pdKg: 0,
           ydKg: 0,
           otherKg: 0,
           dyeingProgressWgt: 0,
           minShip: null,
           maxShip: null,
+          inboundMinShip: null,
+          inboundMaxShip: null,
         });
       }
       const b = map.get(key);
       b.orderCount++;
+      if (r.wgtInboundWHSW > 0) b.inboundOrderCount++;
       if (r.isDone) b.completedCount++;
       b.wgtWorksheet += r.wgtWorksheet;
       b.wgtInboundWHSW += r.wgtInboundWHSW;
+      b.rollInboundWHSW += r.rollInboundWHSW || 0;
+      b.pcsInboundWHSW += r.pcsInboundWHSW || 0;
       if (r.productType === 'PD') b.pdKg += r.wgtWorksheet;
       else if (r.productType === 'YD') b.ydKg += r.wgtWorksheet;
       else b.otherKg += r.wgtWorksheet;
@@ -137,6 +145,10 @@ export default function OrderOverviewCarbon({
       if (ship) {
         if (!b.minShip || ship < b.minShip) b.minShip = ship;
         if (!b.maxShip || ship > b.maxShip) b.maxShip = ship;
+        if (r.wgtInboundWHSW > 0) {
+          if (!b.inboundMinShip || ship < b.inboundMinShip) b.inboundMinShip = ship;
+          if (!b.inboundMaxShip || ship > b.inboundMaxShip) b.inboundMaxShip = ship;
+        }
       }
     }
 
@@ -174,7 +186,7 @@ export default function OrderOverviewCarbon({
 
     const q = search.trim().toLowerCase();
     const filtered = list.filter((b) => {
-      if (statusFilter !== 'ALL' && b.status !== statusFilter) return false;
+      if (activeCard !== 'inbound' && statusFilter !== 'ALL' && b.status !== statusFilter) return false;
       if (q && !b.customer.toLowerCase().includes(q)) return false;
       return true;
     });
@@ -193,16 +205,31 @@ export default function OrderOverviewCarbon({
   // Exact totals for the visible Buyer table
   const tableTotals = useMemo(() => {
     let orders = 0;
+    let inboundOrders = 0;
     let wgtWorksheet = 0;
     let wgtInboundWHSW = 0;
+    let rollInboundWHSW = 0;
+    let pcsInboundWHSW = 0;
     for (const b of buyerRows) {
       orders += b.orderCount;
+      inboundOrders += b.inboundOrderCount;
       wgtWorksheet += b.wgtWorksheet;
       wgtInboundWHSW += b.wgtInboundWHSW;
+      rollInboundWHSW += b.rollInboundWHSW;
+      pcsInboundWHSW += b.pcsInboundWHSW;
     }
     const remainingKg = Math.max(0, wgtWorksheet - wgtInboundWHSW);
     const pctDone = wgtWorksheet > 0 ? (wgtInboundWHSW / wgtWorksheet) * 100 : 0;
-    return { orders, wgtWorksheet, wgtInboundWHSW, remainingKg, pctDone };
+    return {
+      orders,
+      inboundOrders,
+      wgtWorksheet,
+      wgtInboundWHSW,
+      rollInboundWHSW,
+      pcsInboundWHSW,
+      remainingKg,
+      pctDone,
+    };
   }, [buyerRows]);
 
   const openBuyerCount = useMemo(
@@ -600,13 +627,41 @@ export default function OrderOverviewCarbon({
 
   function handleExportCsv() {
     if (!buyerRows.length) return;
+    if (activeCard === 'inbound') {
+      const headers = [
+        t('buyerName'),
+        t('carbon.ordersWithInbound'),
+        t('carbon.shipRangeCol'),
+        `${t('rolls')} (Roll)`,
+        `${t('carbon.cardInboundLabel')} (kg)`,
+        `% ${t('carbon.cardInboundLabel')}`,
+      ];
+      const data = buyerRows.map((b) => {
+        const sharePct =
+          tableTotals.wgtInboundWHSW > 0
+            ? (b.wgtInboundWHSW / tableTotals.wgtInboundWHSW) * 100
+            : 0;
+        return [
+          b.customer,
+          b.inboundOrderCount,
+          b.inboundMinShip && b.inboundMaxShip
+            ? `${b.inboundMinShip} -> ${b.inboundMaxShip}`
+            : '-',
+          Math.round(b.rollInboundWHSW),
+          b.wgtInboundWHSW.toFixed(2),
+          `${sharePct.toFixed(1)}%`,
+        ];
+      });
+      downloadCsv(`delivered-to-sewing-by-buyer-${sdate}.csv`, headers, data);
+      return;
+    }
     const headers = [
       t('buyerName'),
       t('orders'),
       t('status'),
       t('carbon.shipRangeCol'),
       'WgtWorksheet (kg)',
-      'WgtInboundWHSW (kg)',
+      `${t('carbon.cardInboundLabel')} (kg)`,
       t('carbon.remainingBalance') + ' (kg)',
       t('pctDone'),
     ];
@@ -772,32 +827,36 @@ export default function OrderOverviewCarbon({
                 />
               </div>
 
-              {/* Status Filter */}
-              <div className="relative inline-flex items-center">
-                <SlidersHorizontal className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-zinc-500" />
-                <select
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  className="h-8 rounded-lg border border-zinc-200 bg-zinc-50 pl-8 pr-3 text-xs font-medium text-zinc-700 hover:bg-zinc-100 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 cursor-pointer"
-                >
-                  <option value="ALL">{t('status')}: {t('all')}</option>
-                  <option value="COMPLETED">{t('carbon.statusCompleted')}</option>
-                  <option value="IN_PROGRESS">{t('carbon.statusInProgress')}</option>
-                  <option value="NOT_STARTED">{t('carbon.statusNotStarted')}</option>
-                </select>
-              </div>
+              {/* Status Filter (only for total / remaining views) */}
+              {activeCard !== 'inbound' && (
+                <div className="relative inline-flex items-center">
+                  <SlidersHorizontal className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-zinc-500" />
+                  <select
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value)}
+                    className="h-8 rounded-lg border border-zinc-200 bg-zinc-50 pl-8 pr-3 text-xs font-medium text-zinc-700 hover:bg-zinc-100 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 cursor-pointer"
+                  >
+                    <option value="ALL">{t('status')}: {t('all')}</option>
+                    <option value="COMPLETED">{t('carbon.statusCompleted')}</option>
+                    <option value="IN_PROGRESS">{t('carbon.statusInProgress')}</option>
+                    <option value="NOT_STARTED">{t('carbon.statusNotStarted')}</option>
+                  </select>
+                </div>
+              )}
             </div>
 
             {/* Right Toolbar Icons */}
             <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={cycleSort}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 cursor-pointer"
-              >
-                <ArrowUpDown className="h-3.5 w-3.5" />
-                <span>{sortLabels[sortBy]}</span>
-              </button>
+              {activeCard !== 'inbound' && (
+                <button
+                  type="button"
+                  onClick={cycleSort}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 cursor-pointer"
+                >
+                  <ArrowUpDown className="h-3.5 w-3.5" />
+                  <span>{sortLabels[sortBy]}</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -820,8 +879,132 @@ export default function OrderOverviewCarbon({
             </div>
           </div>
 
-          {/* Buyer-Grouped Carbon Table */}
-          <div className="overflow-x-auto">
+          {/* Dedicated Table for "Hàng giao may" (shows ONLY delivered-to-sewing quantities, NOT total order columns) */}
+          {activeCard === 'inbound' ? (
+            <div className="overflow-x-auto max-h-[480px]">
+              <table className="w-full text-left text-[13px]">
+                <thead className="sticky top-0 bg-white dark:bg-[#141416]">
+                  <tr className="border-b border-zinc-200 text-xs font-medium text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+                    <th className="py-2.5 pl-4 pr-3 font-medium">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Building2 className="h-3.5 w-3.5 text-zinc-400" />
+                        {t('buyerName')}
+                      </span>
+                    </th>
+                    <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
+                      <span className="inline-flex items-center justify-end gap-1.5">
+                        <Hash className="h-3.5 w-3.5 text-zinc-400" />
+                        {t('carbon.ordersWithInbound')}
+                      </span>
+                    </th>
+                    <th className="px-3 py-2.5 font-medium whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Calendar className="h-3.5 w-3.5 text-zinc-400" />
+                        {t('carbon.shipRangeCol')}
+                      </span>
+                    </th>
+                    <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
+                      {t('rolls')}
+                    </th>
+                    <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
+                      <span className="inline-flex items-center justify-end gap-1.5">
+                        <PackageCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                        {t('carbon.cardInboundLabel')} (kg)
+                      </span>
+                    </th>
+                    <th className="py-2.5 pl-3 pr-4 text-right font-medium whitespace-nowrap">
+                      <span className="inline-flex items-center justify-end gap-1.5">
+                        <Percent className="h-3.5 w-3.5 text-zinc-400" />
+                        % {t('carbon.cardInboundLabel')}
+                      </span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
+                  {buyerRows.map((b) => {
+                    const sharePct =
+                      tableTotals.wgtInboundWHSW > 0
+                        ? (b.wgtInboundWHSW / tableTotals.wgtInboundWHSW) * 100
+                        : 0;
+                    return (
+                      <tr
+                        key={b.customer}
+                        className="hover:bg-zinc-50/80 dark:hover:bg-zinc-900/60 transition-colors"
+                      >
+                        <td className="py-3 pl-4 pr-3 font-medium text-zinc-900 dark:text-zinc-100 max-w-[280px]">
+                          <div className="truncate" title={b.customer}>
+                            {b.customer}
+                          </div>
+                        </td>
+                        <td className="px-3 py-3 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
+                          {formatNumber(b.inboundOrderCount)}
+                        </td>
+                        <td className="px-3 py-3 whitespace-nowrap">
+                          <span className="font-mono text-xs text-zinc-600 dark:text-zinc-400">
+                            {b.inboundMinShip && b.inboundMaxShip
+                              ? b.inboundMinShip === b.inboundMaxShip
+                                ? b.inboundMinShip
+                                : `${b.inboundMinShip} → ${b.inboundMaxShip}`
+                              : '-'}
+                          </span>
+                        </td>
+                        <td className="px-3 py-3 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
+                          {formatNumber(b.rollInboundWHSW, 0)}
+                        </td>
+                        <td className="px-3 py-3 text-right font-mono tabular-nums text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                          {formatNumber(b.wgtInboundWHSW, 1)}
+                        </td>
+                        <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap">
+                          <div className="flex items-center justify-end gap-2.5">
+                            <div className="h-2 w-20 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+                              <div
+                                className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400 transition-all duration-500"
+                                style={{ width: `${Math.min(100, Math.max(0, sharePct))}%` }}
+                              />
+                            </div>
+                            <span className="w-12 text-right font-mono tabular-nums text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                              {sharePct.toFixed(1)}%
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {buyerRows.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="py-12 text-center text-xs text-zinc-400">
+                        {t('noData')}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+                {buyerRows.length > 0 && (
+                  <tfoot>
+                    <tr className="border-t border-zinc-200 bg-zinc-50 font-semibold text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-100">
+                      <td className="py-3 pl-4 pr-3 text-xs uppercase tracking-wide">
+                        {t('carbon.totalRowLabel')} ({formatNumber(buyerRows.length)} {t('carbon.buyersUnit')})
+                      </td>
+                      <td className="px-3 py-3 text-right font-mono tabular-nums text-xs">
+                        {formatNumber(tableTotals.inboundOrders)}
+                      </td>
+                      <td className="px-3 py-3" />
+                      <td className="px-3 py-3 text-right font-mono tabular-nums text-xs">
+                        {formatNumber(tableTotals.rollInboundWHSW, 0)}
+                      </td>
+                      <td className="px-3 py-3 text-right font-mono tabular-nums text-xs text-emerald-700 dark:text-emerald-400">
+                        {formatNumber(tableTotals.wgtInboundWHSW, 1)}
+                      </td>
+                      <td className="py-3 pl-3 pr-4 text-right font-mono tabular-nums text-xs">
+                        100.0%
+                      </td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          ) : (
+          /* Buyer-Grouped Carbon Table (Total Orders / Remaining Balance) */
+          <div className="overflow-x-auto max-h-[480px]">
             <table className="w-full text-left text-[13px]">
               <thead>
                 <tr className="border-b border-zinc-200 text-xs font-medium text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
@@ -976,6 +1159,7 @@ export default function OrderOverviewCarbon({
               )}
             </table>
           </div>
+          )}
         </div>
       )}
 
