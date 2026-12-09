@@ -60,8 +60,13 @@ export async function runBuild({ minify = true } = {}) {
     ],
   });
 
-  // 3. Copy index.html into dist/
-  fs.copyFileSync(path.join(__dirname, 'index.html'), path.join(distDir, 'index.html'));
+  // 3. Emit index.html with automatic cache-busting query string so GitHub Pages always loads fresh assets
+  const buildVersion = String(Date.now());
+  const htmlIn = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  const htmlOut = htmlIn
+    .replace('./assets/app.css', `./assets/app.css?v=${buildVersion}`)
+    .replace('./assets/app.js', `./assets/app.js?v=${buildVersion}`);
+  fs.writeFileSync(path.join(distDir, 'index.html'), htmlOut, 'utf8');
 
   const elapsed = Date.now() - start;
   const jsSizeKb = (fs.statSync(path.join(assetsDir, 'app.js')).size / 1024).toFixed(1);
