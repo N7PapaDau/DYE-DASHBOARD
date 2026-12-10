@@ -17,6 +17,7 @@ import {
   X,
   RotateCw,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Hourglass,
 } from 'lucide-react';
@@ -33,6 +34,97 @@ import {
   OverviewFabricDetailTable,
 } from './OverviewFabricAlertsCarbon';
 import OverviewPendingAndOverdueCarbon from './OverviewPendingAndOverdueCarbon';
+
+// Aggregate raw order rows into Product-Name detail rows (matching Fabric Inventory drill-down style)
+function aggregateProductRows(rawList, sortMode = 'wgt_desc') {
+  const map = new Map();
+  for (const r of rawList) {
+    const prodCode = String(r.productCode || '').trim();
+    const prodName = String(r.productName || '-').trim();
+    const key = `${prodCode}|||${prodName}`;
+    if (!map.has(key)) {
+      map.set(key, {
+        id: key,
+        productCode: prodCode,
+        productName: prodName,
+        productType: r.productType || '',
+        pileYarn: r.pileYarn || '',
+        gsm: r.gsm || null,
+        poSet: new Set(),
+        orderCount: 0,
+        inboundOrderCount: 0,
+        completedCount: 0,
+        wgtWorksheet: 0,
+        wgtProduct: 0,
+        wgtInboundWHSW: 0,
+        rollInboundWHSW: 0,
+        pdKg: 0,
+        ydKg: 0,
+        dyeingProgressWgt: 0,
+        minShip: null,
+        maxShip: null,
+        inboundMinShip: null,
+        inboundMaxShip: null,
+      });
+    }
+    const p = map.get(key);
+    if (r.poCode) p.poSet.add(r.poCode);
+    p.orderCount++;
+    if (r.wgtInboundWHSW > 0) p.inboundOrderCount++;
+    if (r.isDone) p.completedCount++;
+    p.wgtWorksheet += r.wgtWorksheet;
+    p.wgtProduct += r.wgtProduct;
+    p.wgtInboundWHSW += r.wgtInboundWHSW;
+    p.rollInboundWHSW += r.rollInboundWHSW || 0;
+    if (r.productType === 'PD') p.pdKg += r.wgtWorksheet;
+    else if (r.productType === 'YD') p.ydKg += r.wgtWorksheet;
+    p.dyeingProgressWgt += r.wgtArrange + r.wgtProduct + r.wgtFinishCard + r.wgtInboundWHSW;
+
+    const ship = r.orderShippingDate?.ymd;
+    if (ship) {
+      if (!p.minShip || ship < p.minShip) p.minShip = ship;
+      if (!p.maxShip || ship > p.maxShip) p.maxShip = ship;
+      if (r.wgtInboundWHSW > 0) {
+        if (!p.inboundMinShip || ship < p.inboundMinShip) p.inboundMinShip = ship;
+        if (!p.inboundMaxShip || ship > p.inboundMaxShip) p.inboundMaxShip = ship;
+      }
+    }
+  }
+
+  return Array.from(map.values())
+    .map((p) => {
+      const remainingKg = Math.max(0, p.wgtWorksheet - p.wgtInboundWHSW);
+      const pctDone = p.wgtWorksheet > 0 ? (p.wgtInboundWHSW / p.wgtWorksheet) * 100 : 0;
+      const pctDyed = p.wgtWorksheet > 0 ? (p.wgtProduct / p.wgtWorksheet) * 100 : 0;
+      const pdPct = p.wgtWorksheet > 0 ? (p.pdKg / p.wgtWorksheet) * 100 : 0;
+      const ydPct = p.wgtWorksheet > 0 ? (p.ydKg / p.wgtWorksheet) * 100 : 0;
+      let status = 'NOT_STARTED';
+      if (
+        p.completedCount === p.orderCount ||
+        (p.wgtWorksheet > 0 && p.wgtInboundWHSW >= p.wgtWorksheet * 0.995)
+      ) {
+        status = 'COMPLETED';
+      } else if (p.dyeingProgressWgt > 0) {
+        status = 'IN_PROGRESS';
+      }
+      return {
+        ...p,
+        poCount: p.poSet.size,
+        remainingKg,
+        pctDone,
+        pctDyed,
+        pdPct,
+        ydPct,
+        status,
+      };
+    })
+    .sort((a, b) => {
+      if (sortMode === 'inbound_desc') return b.wgtInboundWHSW - a.wgtInboundWHSW;
+      if (sortMode === 'remaining_desc') return b.remainingKg - a.remainingKg;
+      if (sortMode === 'undyed_desc') return (b.wgtWorksheet - b.wgtProduct) - (a.wgtWorksheet - a.wgtProduct);
+      return b.wgtWorksheet - a.wgtWorksheet;
+    });
+}
 
 export default function OrderOverviewCarbon({
   rows,
@@ -61,8 +153,14 @@ export default function OrderOverviewCarbon({
   const [whiteColorFilter, setWhiteColorFilter] = useState('ALL'); // 'ALL' | 'WHITE' | 'MC.WHITE' | 'IVORY'
   const [gsmBucketFilter, setGsmBucketFilter] = useState('ALL'); // 'ALL' | '<=200' | ... | '>600'
   const [sortBy, setSortBy] = useState('wgt_desc'); // 'wgt_desc' | 'inbound_desc' | 'remaining_desc' | 'pct_asc' | 'ship_asc'
+  const [expandedRows, setExpandedRows] = useState({});
+
+  function toggleExpandRow(key) {
+    setExpandedRows((prev) => ({ ...prev, [key]: !prev[key] }));
+  }
 
   useEffect(() => {
+    setExpandedRows({});
     if (activeCard === 'total') setSortBy('wgt_desc');
     else if (activeCard === 'inbound') setSortBy('inbound_desc');
     else if (activeCard === 'remaining') setSortBy('remaining_desc');
@@ -126,9 +224,11 @@ export default function OrderOverviewCarbon({
           maxShip: null,
           inboundMinShip: null,
           inboundMaxShip: null,
+          rawOrders: [],
         });
       }
       const b = map.get(key);
+      b.rawOrders.push(r);
       b.orderCount++;
       if (r.wgtInboundWHSW > 0) b.inboundOrderCount++;
       if (r.isDone) b.completedCount++;
@@ -163,8 +263,15 @@ export default function OrderOverviewCarbon({
       } else if (b.dyeingProgressWgt > 0) {
         status = 'IN_PROGRESS';
       }
+      const products = aggregateProductRows(b.rawOrders, 'wgt_desc');
+      const inboundProducts = aggregateProductRows(
+        b.rawOrders.filter((r) => r.wgtInboundWHSW > 0),
+        'inbound_desc'
+      );
       return {
         ...b,
+        products,
+        inboundProducts,
         pdPct,
         ydPct,
         pctDone,
@@ -187,7 +294,15 @@ export default function OrderOverviewCarbon({
     const q = search.trim().toLowerCase();
     const filtered = list.filter((b) => {
       if (activeCard !== 'inbound' && statusFilter !== 'ALL' && b.status !== statusFilter) return false;
-      if (q && !b.customer.toLowerCase().includes(q)) return false;
+      if (q) {
+        const matchCust = b.customer.toLowerCase().includes(q);
+        const matchProd = b.products.some(
+          (p) =>
+            p.productName.toLowerCase().includes(q) ||
+            p.productCode.toLowerCase().includes(q)
+        );
+        if (!matchCust && !matchProd) return false;
+      }
       return true;
     });
 
@@ -297,7 +412,14 @@ export default function OrderOverviewCarbon({
     for (const r of rows) {
       if (r.whiteColorGroup === 'OTHER') continue;
       if (whiteColorFilter !== 'ALL' && r.whiteColorGroup !== whiteColorFilter) continue;
-      if (q && !`${r.customer} ${r.whiteColorGroup}`.toLowerCase().includes(q)) continue;
+      if (
+        q &&
+        !`${r.customer} ${r.whiteColorGroup} ${r.productName} ${r.productCode}`
+          .toLowerCase()
+          .includes(q)
+      ) {
+        continue;
+      }
 
       const key = `${r.customer}|||${r.whiteColorGroup}`;
       if (!map.has(key)) {
@@ -311,9 +433,11 @@ export default function OrderOverviewCarbon({
           wgtInboundWHSW: 0,
           minShip: null,
           maxShip: null,
+          rawOrders: [],
         });
       }
       const g = map.get(key);
+      g.rawOrders.push(r);
       g.orderCount++;
       g.wgtWorksheet += r.wgtWorksheet;
       g.wgtProduct += r.wgtProduct;
@@ -327,6 +451,10 @@ export default function OrderOverviewCarbon({
 
     const list = Array.from(map.values()).map((g) => ({
       ...g,
+      products: aggregateProductRows(
+        g.rawOrders,
+        activeCard === 'white_dyed' ? 'undyed_desc' : 'wgt_desc'
+      ),
       undyedKg: Math.max(0, g.wgtWorksheet - g.wgtProduct),
       pctDyed: g.wgtWorksheet > 0 ? (g.wgtProduct / g.wgtWorksheet) * 100 : 0,
     }));
@@ -376,9 +504,11 @@ export default function OrderOverviewCarbon({
           ydKg: 0,
           wgtWorksheet: 0,
           wgtInboundWHSW: 0,
+          rawOrders: [],
         });
       }
       const b = map.get(key);
+      b.rawOrders.push(r);
       b.orderCount++;
       if (r.productType === 'PD') b.pdKg += r.wgtWorksheet;
       else if (r.productType === 'YD') b.ydKg += r.wgtWorksheet;
@@ -392,6 +522,7 @@ export default function OrderOverviewCarbon({
       .map((x, idx) => ({
         ...x,
         batchNo: idx + 1,
+        products: aggregateProductRows(x.rawOrders, 'wgt_desc'),
         remainingKg: Math.max(0, x.wgtWorksheet - x.wgtInboundWHSW),
         pctDone: x.wgtWorksheet > 0 ? (x.wgtInboundWHSW / x.wgtWorksheet) * 100 : 0,
       }));
@@ -400,6 +531,7 @@ export default function OrderOverviewCarbon({
       .map((x) => ({
         ...x,
         batchNo: null,
+        products: aggregateProductRows(x.rawOrders, 'wgt_desc'),
         remainingKg: Math.max(0, x.wgtWorksheet - x.wgtInboundWHSW),
         pctDone: x.wgtWorksheet > 0 ? (x.wgtInboundWHSW / x.wgtWorksheet) * 100 : 0,
       }));
@@ -481,9 +613,11 @@ export default function OrderOverviewCarbon({
           orderCount: 0,
           wgtWorksheet: 0,
           wgtInboundWHSW: 0,
+          rawOrders: [],
         });
       }
       const b = buyerMap.get(r.customer);
+      b.rawOrders.push(r);
       b.orderCount++;
       b.wgtWorksheet += r.wgtWorksheet;
       b.wgtInboundWHSW += r.wgtInboundWHSW;
@@ -492,6 +626,7 @@ export default function OrderOverviewCarbon({
     const list = Array.from(buyerMap.values())
       .map((b) => ({
         ...b,
+        products: aggregateProductRows(b.rawOrders, 'wgt_desc'),
         remainingKg: Math.max(0, b.wgtWorksheet - b.wgtInboundWHSW),
         sharePct: totalOrderAll > 0 ? (b.wgtWorksheet / totalOrderAll) * 100 : 0,
         pctDone: b.wgtWorksheet > 0 ? (b.wgtInboundWHSW / b.wgtWorksheet) * 100 : 0,
@@ -915,59 +1050,118 @@ export default function OrderOverviewCarbon({
                     <th className="py-2.5 pl-3 pr-4 text-right font-medium whitespace-nowrap">
                       <span className="inline-flex items-center justify-end gap-1.5">
                         <Percent className="h-3.5 w-3.5 text-zinc-400" />
-                        % {t('carbon.cardInboundLabel')}
+                        {t('carbon.cardInboundLabel')}
                       </span>
                     </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
                   {buyerRows.map((b) => {
+                    const rowKey = `inb:${b.customer}`;
+                    const isOpen = Boolean(expandedRows[rowKey]);
                     const sharePct =
                       tableTotals.wgtInboundWHSW > 0
                         ? (b.wgtInboundWHSW / tableTotals.wgtInboundWHSW) * 100
                         : 0;
                     return (
-                      <tr
-                        key={b.customer}
-                        className="hover:bg-zinc-50/80 dark:hover:bg-zinc-900/60 transition-colors"
-                      >
-                        <td className="py-3 pl-4 pr-3 font-medium text-zinc-900 dark:text-zinc-100 max-w-[280px]">
-                          <div className="truncate" title={b.customer}>
-                            {b.customer}
-                          </div>
-                        </td>
-                        <td className="px-3 py-3 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
-                          {formatNumber(b.inboundOrderCount)}
-                        </td>
-                        <td className="px-3 py-3 whitespace-nowrap">
-                          <span className="font-mono text-xs text-zinc-600 dark:text-zinc-400">
-                            {b.inboundMinShip && b.inboundMaxShip
-                              ? b.inboundMinShip === b.inboundMaxShip
-                                ? b.inboundMinShip
-                                : `${b.inboundMinShip} → ${b.inboundMaxShip}`
-                              : '-'}
-                          </span>
-                        </td>
-                        <td className="px-3 py-3 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
-                          {formatNumber(b.rollInboundWHSW, 0)}
-                        </td>
-                        <td className="px-3 py-3 text-right font-mono tabular-nums text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                          {formatNumber(b.wgtInboundWHSW, 1)}
-                        </td>
-                        <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap">
-                          <div className="flex items-center justify-end gap-2.5">
-                            <div className="h-2 w-20 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
-                              <div
-                                className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400 transition-all duration-500"
-                                style={{ width: `${Math.min(100, Math.max(0, sharePct))}%` }}
-                              />
+                      <React.Fragment key={b.customer}>
+                        <tr
+                          onClick={() => toggleExpandRow(rowKey)}
+                          className={`cursor-pointer transition-colors ${
+                            isOpen
+                              ? 'bg-zinc-50 dark:bg-zinc-900/70'
+                              : 'hover:bg-zinc-50/80 dark:hover:bg-zinc-900/60'
+                          }`}
+                        >
+                          <td className="py-3 pl-4 pr-3 font-medium text-zinc-900 dark:text-zinc-100 max-w-[300px]">
+                            <div className="flex items-center gap-2">
+                              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-zinc-200 bg-white text-zinc-500 dark:border-zinc-700 dark:bg-zinc-900">
+                                {isOpen ? (
+                                  <ChevronDown className="h-3.5 w-3.5" />
+                                ) : (
+                                  <ChevronRight className="h-3.5 w-3.5" />
+                                )}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="truncate font-semibold" title={b.customer}>
+                                  {b.customer}
+                                </div>
+                                <div className="text-[10px] font-mono text-zinc-400">
+                                  {b.inboundProducts.length} {t('productName')}
+                                </div>
+                              </div>
                             </div>
-                            <span className="w-12 text-right font-mono tabular-nums text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                              {sharePct.toFixed(1)}%
+                          </td>
+                          <td className="px-3 py-3 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
+                            {formatNumber(b.inboundOrderCount)}
+                          </td>
+                          <td className="px-3 py-3 whitespace-nowrap">
+                            <span className="font-mono text-xs text-zinc-600 dark:text-zinc-400">
+                              {b.inboundMinShip && b.inboundMaxShip
+                                ? b.inboundMinShip === b.inboundMaxShip
+                                  ? b.inboundMinShip
+                                  : `${b.inboundMinShip} → ${b.inboundMaxShip}`
+                                : '-'}
                             </span>
-                          </div>
-                        </td>
-                      </tr>
+                          </td>
+                          <td className="px-3 py-3 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
+                            {formatNumber(b.rollInboundWHSW, 0)}
+                          </td>
+                          <td className="px-3 py-3 text-right font-mono tabular-nums text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                            {formatNumber(b.wgtInboundWHSW, 1)}
+                          </td>
+                          <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap">
+                            <div className="flex items-center justify-end gap-2.5">
+                              <div className="h-2 w-20 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+                                <div
+                                  className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400 transition-all duration-500"
+                                  style={{ width: `${Math.min(100, Math.max(0, sharePct))}%` }}
+                                />
+                              </div>
+                              <span className="w-12 text-right font-mono tabular-nums text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                                {sharePct.toFixed(1)}%
+                              </span>
+                            </div>
+                          </td>
+                        </tr>
+
+                        {isOpen &&
+                          b.inboundProducts.map((p) => {
+                            const pShare =
+                              b.wgtInboundWHSW > 0
+                                ? (p.wgtInboundWHSW / b.wgtInboundWHSW) * 100
+                                : 0;
+                            return (
+                              <tr
+                                key={`${rowKey}-${p.id}`}
+                                className="bg-zinc-50/70 dark:bg-zinc-900/40 text-xs"
+                              >
+                                <td className="py-2 pl-11 pr-3 max-w-[300px]">
+                                  <ProductDetailCell item={p} />
+                                </td>
+                                <td className="px-3 py-2 text-right font-mono tabular-nums text-[11px] text-zinc-500 whitespace-nowrap">
+                                  {formatNumber(p.inboundOrderCount)}
+                                </td>
+                                <td className="px-3 py-2 whitespace-nowrap font-mono text-[11px] text-zinc-500">
+                                  {p.inboundMinShip && p.inboundMaxShip
+                                    ? p.inboundMinShip === p.inboundMaxShip
+                                      ? p.inboundMinShip
+                                      : `${p.inboundMinShip} → ${p.inboundMaxShip}`
+                                    : '-'}
+                                </td>
+                                <td className="px-3 py-2 text-right font-mono tabular-nums text-[11px] text-zinc-500 whitespace-nowrap">
+                                  {formatNumber(p.rollInboundWHSW, 0)}
+                                </td>
+                                <td className="px-3 py-2 text-right font-mono tabular-nums text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                                  {formatNumber(p.wgtInboundWHSW, 1)}
+                                </td>
+                                <td className="py-2 pl-3 pr-4 text-right font-mono tabular-nums text-[11px] text-zinc-500 whitespace-nowrap">
+                                  {pShare.toFixed(1)}%
+                                </td>
+                              </tr>
+                            );
+                          })}
+                      </React.Fragment>
                     );
                   })}
                   {buyerRows.length === 0 && (
@@ -1060,55 +1254,128 @@ export default function OrderOverviewCarbon({
               </thead>
               <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
                 {buyerRows.map((b) => {
+                  const rowKey = `core:${b.customer}`;
+                  const isOpen = Boolean(expandedRows[rowKey]);
                   const pctClamped = Math.min(100, Math.max(0, b.pctDone));
+                  const childProducts =
+                    activeCard === 'remaining'
+                      ? [...b.products].sort((a, z) => z.remainingKg - a.remainingKg)
+                      : b.products;
                   return (
-                    <tr
-                      key={b.customer}
-                      className="hover:bg-zinc-50/80 dark:hover:bg-zinc-900/60 transition-colors"
-                    >
-                      <td className="py-3 pl-4 pr-3 font-medium text-zinc-900 dark:text-zinc-100 max-w-[280px]">
-                        <div className="truncate" title={b.customer}>
-                          {b.customer}
-                        </div>
-                      </td>
-                      <td className="px-3 py-3 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
-                        {formatNumber(b.orderCount)}
-                      </td>
-                      <td className="px-3 py-3 whitespace-nowrap">
-                        <CarbonStatusBadge status={b.status} t={t} />
-                      </td>
-                      <td className="px-3 py-3 whitespace-nowrap">
-                        <span className="font-mono text-xs text-zinc-600 dark:text-zinc-400">
-                          {b.minShip && b.maxShip
-                            ? b.minShip === b.maxShip
-                              ? b.minShip
-                              : `${b.minShip} → ${b.maxShip}`
-                            : '-'}
-                        </span>
-                      </td>
-                      <td className="px-3 py-3 text-right font-mono tabular-nums text-xs font-medium text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
-                        {formatNumber(b.wgtWorksheet, 1)}
-                      </td>
-                      <td className="px-3 py-3 text-right font-mono tabular-nums text-xs font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                        {formatNumber(b.wgtInboundWHSW, 1)}
-                      </td>
-                      <td className="px-3 py-3 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
-                        {formatNumber(b.remainingKg, 1)}
-                      </td>
-                      <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-2.5">
-                          <div className="h-2 w-20 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
-                            <div
-                              className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400 transition-all duration-500"
-                              style={{ width: `${pctClamped}%` }}
-                            />
+                    <React.Fragment key={b.customer}>
+                      <tr
+                        onClick={() => toggleExpandRow(rowKey)}
+                        className={`cursor-pointer transition-colors ${
+                          isOpen
+                            ? 'bg-zinc-50 dark:bg-zinc-900/70'
+                            : 'hover:bg-zinc-50/80 dark:hover:bg-zinc-900/60'
+                        }`}
+                      >
+                        <td className="py-3 pl-4 pr-3 font-medium text-zinc-900 dark:text-zinc-100 max-w-[290px]">
+                          <div className="flex items-center gap-2">
+                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-zinc-200 bg-white text-zinc-500 dark:border-zinc-700 dark:bg-zinc-900">
+                              {isOpen ? (
+                                <ChevronDown className="h-3.5 w-3.5" />
+                              ) : (
+                                <ChevronRight className="h-3.5 w-3.5" />
+                              )}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="truncate font-semibold" title={b.customer}>
+                                {b.customer}
+                              </div>
+                              <div className="text-[10px] font-mono text-zinc-400">
+                                {b.products.length} {t('productName')}
+                              </div>
+                            </div>
                           </div>
-                          <span className="w-12 text-right font-mono tabular-nums text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                            {b.pctDone.toFixed(1)}%
+                        </td>
+                        <td className="px-3 py-3 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
+                          {formatNumber(b.orderCount)}
+                        </td>
+                        <td className="px-3 py-3 whitespace-nowrap">
+                          <CarbonStatusBadge status={b.status} t={t} />
+                        </td>
+                        <td className="px-3 py-3 whitespace-nowrap">
+                          <span className="font-mono text-xs text-zinc-600 dark:text-zinc-400">
+                            {b.minShip && b.maxShip
+                              ? b.minShip === b.maxShip
+                                ? b.minShip
+                                : `${b.minShip} → ${b.maxShip}`
+                              : '-'}
                           </span>
-                        </div>
-                      </td>
-                    </tr>
+                        </td>
+                        <td className="px-3 py-3 text-right font-mono tabular-nums text-xs font-medium text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
+                          {formatNumber(b.wgtWorksheet, 1)}
+                        </td>
+                        <td className="px-3 py-3 text-right font-mono tabular-nums text-xs font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                          {formatNumber(b.wgtInboundWHSW, 1)}
+                        </td>
+                        <td className="px-3 py-3 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
+                          {formatNumber(b.remainingKg, 1)}
+                        </td>
+                        <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap">
+                          <div className="flex items-center justify-end gap-2.5">
+                            <div className="h-2 w-20 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+                              <div
+                                className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400 transition-all duration-500"
+                                style={{ width: `${pctClamped}%` }}
+                              />
+                            </div>
+                            <span className="w-12 text-right font-mono tabular-nums text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                              {b.pctDone.toFixed(1)}%
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+
+                      {isOpen &&
+                        childProducts.map((p) => (
+                          <tr
+                            key={`${rowKey}-${p.id}`}
+                            className="bg-zinc-50/70 dark:bg-zinc-900/40 text-xs"
+                          >
+                            <td className="py-2 pl-11 pr-3 max-w-[290px]">
+                              <ProductDetailCell item={p} showType />
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums text-[11px] text-zinc-500 whitespace-nowrap">
+                              {formatNumber(p.orderCount)}
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              <CarbonStatusBadge status={p.status} t={t} />
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap font-mono text-[11px] text-zinc-500">
+                              {p.minShip && p.maxShip
+                                ? p.minShip === p.maxShip
+                                  ? p.minShip
+                                  : `${p.minShip} → ${p.maxShip}`
+                                : '-'}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums text-[11px] font-medium text-zinc-800 dark:text-zinc-200 whitespace-nowrap">
+                              {formatNumber(p.wgtWorksheet, 1)}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums text-[11px] font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                              {formatNumber(p.wgtInboundWHSW, 1)}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums text-[11px] text-zinc-500 whitespace-nowrap">
+                              {formatNumber(p.remainingKg, 1)}
+                            </td>
+                            <td className="py-2 pl-3 pr-4 text-right whitespace-nowrap">
+                              <div className="flex items-center justify-end gap-2">
+                                <div className="h-1.5 w-16 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+                                  <div
+                                    className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400"
+                                    style={{ width: `${Math.min(100, Math.max(0, p.pctDone))}%` }}
+                                  />
+                                </div>
+                                <span className="w-11 text-right font-mono tabular-nums text-[11px] font-semibold text-zinc-700 dark:text-zinc-300">
+                                  {p.pctDone.toFixed(1)}%
+                                </span>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                    </React.Fragment>
                   );
                 })}
                 {buyerRows.length === 0 && (
@@ -1272,54 +1539,125 @@ export default function OrderOverviewCarbon({
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
-                {pdYdBuyerRows.map((b) => (
-                  <tr key={b.customer} className="hover:bg-zinc-50/80 dark:hover:bg-zinc-900/50">
-                    <td className="py-2.5 pl-4 pr-2 max-w-[240px] truncate font-medium text-zinc-900 dark:text-zinc-100" title={b.customer}>
-                      {b.customer}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
-                      {formatNumber(b.orderCount)}
-                    </td>
-                    <td className="px-2.5 py-2.5 min-w-[140px]">
-                      <div className="space-y-1">
-                        <div className="flex h-2 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
-                          {b.pdPct > 0 && (
-                            <div className="h-full bg-teal-600 dark:bg-teal-400" style={{ width: `${Math.min(100, b.pdPct)}%` }} />
-                          )}
-                          {b.ydPct > 0 && (
-                            <div className="h-full bg-violet-600 dark:bg-violet-400" style={{ width: `${Math.min(100, b.ydPct)}%` }} />
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2 font-mono text-[10px]">
-                          <span className="font-semibold text-teal-700 dark:text-teal-400">PD {b.pdPct.toFixed(1)}%</span>
-                          <span className="font-semibold text-violet-700 dark:text-violet-400">YD {b.ydPct.toFixed(1)}%</span>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-medium text-teal-700 dark:text-teal-400 whitespace-nowrap">
-                      {formatNumber(b.pdKg, 1)}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-medium text-violet-700 dark:text-violet-400 whitespace-nowrap">
-                      {formatNumber(b.ydKg, 1)}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-semibold text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
-                      {formatNumber(b.wgtWorksheet, 1)}
-                    </td>
-                    <td className="py-2.5 pl-2.5 pr-4 text-right whitespace-nowrap">
-                      <div className="flex items-center justify-end gap-2">
-                        <div className="h-2 w-16 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
-                          <div
-                            className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400"
-                            style={{ width: `${Math.min(100, Math.max(0, b.pctDone))}%` }}
-                          />
-                        </div>
-                        <span className="w-11 text-right font-mono tabular-nums text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                          {b.pctDone.toFixed(1)}%
-                        </span>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {pdYdBuyerRows.map((b) => {
+                  const rowKey = `pdyd:${b.customer}`;
+                  const isOpen = Boolean(expandedRows[rowKey]);
+                  const childProducts = b.products.filter((p) => {
+                    if (pdYdFilter === 'HAS_PD' && p.pdKg <= 0) return false;
+                    if (pdYdFilter === 'HAS_YD' && p.ydKg <= 0) return false;
+                    return true;
+                  });
+                  return (
+                    <React.Fragment key={b.customer}>
+                      <tr
+                        onClick={() => toggleExpandRow(rowKey)}
+                        className={`cursor-pointer transition-colors ${
+                          isOpen
+                            ? 'bg-zinc-50 dark:bg-zinc-900/70'
+                            : 'hover:bg-zinc-50/80 dark:hover:bg-zinc-900/50'
+                        }`}
+                      >
+                        <td className="py-2.5 pl-4 pr-2 max-w-[260px] font-medium text-zinc-900 dark:text-zinc-100">
+                          <div className="flex items-center gap-2">
+                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-zinc-200 bg-white text-zinc-500 dark:border-zinc-700 dark:bg-zinc-900">
+                              {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="truncate font-semibold" title={b.customer}>
+                                {b.customer}
+                              </div>
+                              <div className="text-[10px] font-mono text-zinc-400">
+                                {childProducts.length} {t('productName')}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
+                          {formatNumber(b.orderCount)}
+                        </td>
+                        <td className="px-2.5 py-2.5 min-w-[140px]">
+                          <div className="space-y-1">
+                            <div className="flex h-2 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+                              {b.pdPct > 0 && (
+                                <div className="h-full bg-teal-600 dark:bg-teal-400" style={{ width: `${Math.min(100, b.pdPct)}%` }} />
+                              )}
+                              {b.ydPct > 0 && (
+                                <div className="h-full bg-violet-600 dark:bg-violet-400" style={{ width: `${Math.min(100, b.ydPct)}%` }} />
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 font-mono text-[10px]">
+                              <span className="font-semibold text-teal-700 dark:text-teal-400">PD {b.pdPct.toFixed(1)}%</span>
+                              <span className="font-semibold text-violet-700 dark:text-violet-400">YD {b.ydPct.toFixed(1)}%</span>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-medium text-teal-700 dark:text-teal-400 whitespace-nowrap">
+                          {formatNumber(b.pdKg, 1)}
+                        </td>
+                        <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-medium text-violet-700 dark:text-violet-400 whitespace-nowrap">
+                          {formatNumber(b.ydKg, 1)}
+                        </td>
+                        <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-semibold text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
+                          {formatNumber(b.wgtWorksheet, 1)}
+                        </td>
+                        <td className="py-2.5 pl-2.5 pr-4 text-right whitespace-nowrap">
+                          <div className="flex items-center justify-end gap-2">
+                            <div className="h-2 w-16 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+                              <div
+                                className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400"
+                                style={{ width: `${Math.min(100, Math.max(0, b.pctDone))}%` }}
+                              />
+                            </div>
+                            <span className="w-11 text-right font-mono tabular-nums text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                              {b.pctDone.toFixed(1)}%
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+
+                      {isOpen &&
+                        childProducts.map((p) => (
+                          <tr
+                            key={`${rowKey}-${p.id}`}
+                            className="bg-zinc-50/70 dark:bg-zinc-900/40 text-xs"
+                          >
+                            <td className="py-2 pl-11 pr-2 max-w-[260px]">
+                              <ProductDetailCell item={p} showType />
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums text-[11px] text-zinc-500 whitespace-nowrap">
+                              {formatNumber(p.orderCount)}
+                            </td>
+                            <td className="px-2.5 py-2 min-w-[140px]">
+                              <div className="flex items-center gap-2 font-mono text-[10px]">
+                                {p.pdKg > 0 && (
+                                  <span className="font-semibold text-teal-700 dark:text-teal-400">
+                                    PD {p.pdPct.toFixed(0)}%
+                                  </span>
+                                )}
+                                {p.ydKg > 0 && (
+                                  <span className="font-semibold text-violet-700 dark:text-violet-400">
+                                    YD {p.ydPct.toFixed(0)}%
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums text-[11px] text-teal-700 dark:text-teal-400 whitespace-nowrap">
+                              {formatNumber(p.pdKg, 1)}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums text-[11px] text-violet-700 dark:text-violet-400 whitespace-nowrap">
+                              {formatNumber(p.ydKg, 1)}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums text-[11px] font-medium text-zinc-800 dark:text-zinc-200 whitespace-nowrap">
+                              {formatNumber(p.wgtWorksheet, 1)}
+                            </td>
+                            <td className="py-2 pl-2.5 pr-4 text-right font-mono tabular-nums text-[11px] text-zinc-600 dark:text-zinc-300 whitespace-nowrap">
+                              {p.pctDone.toFixed(1)}%
+                            </td>
+                          </tr>
+                        ))}
+                    </React.Fragment>
+                  );
+                })}
               </tbody>
               {pdYdBuyerRows.length > 0 && (
                 <tfoot>
@@ -1423,6 +1761,8 @@ export default function OrderOverviewCarbon({
               </thead>
               <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
                 {whiteShadeRows.map((r) => {
+                  const rowKey = `white:${r.id}`;
+                  const isOpen = Boolean(expandedRows[rowKey]);
                   const pctDyed = r.wgtWorksheet > 0 ? (r.wgtProduct / r.wgtWorksheet) * 100 : 0;
                   const badgeCls =
                     r.whiteColorGroup === 'WHITE'
@@ -1431,45 +1771,95 @@ export default function OrderOverviewCarbon({
                       ? 'border-cyan-600/20 bg-cyan-500/10 text-cyan-700 dark:text-cyan-400'
                       : 'border-amber-600/25 bg-amber-500/15 text-amber-800 dark:text-amber-400';
                   return (
-                    <tr key={r.id} className="hover:bg-zinc-50/80 dark:hover:bg-zinc-900/50">
-                      <td className="py-2.5 pl-4 pr-2 whitespace-nowrap">
-                        <span className={`inline-flex rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold ${badgeCls}`}>
-                          {r.whiteColorGroup}
-                        </span>
-                      </td>
-                      <td className="px-2.5 py-2.5 max-w-[260px] truncate font-medium text-zinc-900 dark:text-zinc-100" title={r.customer}>
-                        {r.customer}
-                      </td>
-                      <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
-                        {formatNumber(r.orderCount)}
-                      </td>
-                      <td className="px-2.5 py-2.5 font-mono text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
-                        {r.minShip && r.maxShip
-                          ? r.minShip === r.maxShip
-                            ? r.minShip
-                            : `${r.minShip} → ${r.maxShip}`
-                          : '-'}
-                      </td>
-                      <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-medium text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
-                        {formatNumber(r.wgtWorksheet, 1)}
-                      </td>
-                      <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-medium text-sky-700 dark:text-sky-400 whitespace-nowrap">
-                        {formatNumber(r.wgtProduct, 1)}
-                      </td>
-                      <td className="py-2.5 pl-2.5 pr-4 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-2">
-                          <div className="h-2 w-16 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
-                            <div
-                              className="h-full rounded-full bg-sky-600 dark:bg-sky-400"
-                              style={{ width: `${Math.min(100, Math.max(0, pctDyed))}%` }}
-                            />
+                    <React.Fragment key={r.id}>
+                      <tr
+                        onClick={() => toggleExpandRow(rowKey)}
+                        className={`cursor-pointer transition-colors ${
+                          isOpen
+                            ? 'bg-zinc-50 dark:bg-zinc-900/70'
+                            : 'hover:bg-zinc-50/80 dark:hover:bg-zinc-900/50'
+                        }`}
+                      >
+                        <td className="py-2.5 pl-4 pr-2 whitespace-nowrap">
+                          <div className="flex items-center gap-2">
+                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-zinc-200 bg-white text-zinc-500 dark:border-zinc-700 dark:bg-zinc-900">
+                              {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                            </span>
+                            <span className={`inline-flex rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold ${badgeCls}`}>
+                              {r.whiteColorGroup}
+                            </span>
                           </div>
-                          <span className="w-11 text-right font-mono tabular-nums text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                            {pctDyed.toFixed(1)}%
-                          </span>
-                        </div>
-                      </td>
-                    </tr>
+                        </td>
+                        <td className="px-2.5 py-2.5 max-w-[260px] font-medium text-zinc-900 dark:text-zinc-100">
+                          <div className="truncate font-semibold" title={r.customer}>
+                            {r.customer}
+                          </div>
+                          <div className="text-[10px] font-mono text-zinc-400">
+                            {r.products.length} {t('productName')}
+                          </div>
+                        </td>
+                        <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
+                          {formatNumber(r.orderCount)}
+                        </td>
+                        <td className="px-2.5 py-2.5 font-mono text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
+                          {r.minShip && r.maxShip
+                            ? r.minShip === r.maxShip
+                              ? r.minShip
+                              : `${r.minShip} → ${r.maxShip}`
+                            : '-'}
+                        </td>
+                        <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-medium text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
+                          {formatNumber(r.wgtWorksheet, 1)}
+                        </td>
+                        <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-medium text-sky-700 dark:text-sky-400 whitespace-nowrap">
+                          {formatNumber(r.wgtProduct, 1)}
+                        </td>
+                        <td className="py-2.5 pl-2.5 pr-4 text-right whitespace-nowrap">
+                          <div className="flex items-center justify-end gap-2">
+                            <div className="h-2 w-16 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+                              <div
+                                className="h-full rounded-full bg-sky-600 dark:bg-sky-400"
+                                style={{ width: `${Math.min(100, Math.max(0, pctDyed))}%` }}
+                              />
+                            </div>
+                            <span className="w-11 text-right font-mono tabular-nums text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                              {pctDyed.toFixed(1)}%
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+
+                      {isOpen &&
+                        r.products.map((p) => (
+                          <tr
+                            key={`${rowKey}-${p.id}`}
+                            className="bg-zinc-50/70 dark:bg-zinc-900/40 text-xs"
+                          >
+                            <td colSpan={2} className="py-2 pl-11 pr-2 max-w-[340px]">
+                              <ProductDetailCell item={p} showType />
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums text-[11px] text-zinc-500 whitespace-nowrap">
+                              {formatNumber(p.orderCount)}
+                            </td>
+                            <td className="px-2.5 py-2 font-mono text-[11px] text-zinc-500 whitespace-nowrap">
+                              {p.minShip && p.maxShip
+                                ? p.minShip === p.maxShip
+                                  ? p.minShip
+                                  : `${p.minShip} → ${p.maxShip}`
+                                : '-'}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums text-[11px] font-medium text-zinc-800 dark:text-zinc-200 whitespace-nowrap">
+                              {formatNumber(p.wgtWorksheet, 1)}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums text-[11px] font-medium text-sky-700 dark:text-sky-400 whitespace-nowrap">
+                              {formatNumber(p.wgtProduct, 1)}
+                            </td>
+                            <td className="py-2 pl-2.5 pr-4 text-right font-mono tabular-nums text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 whitespace-nowrap">
+                              {p.pctDyed.toFixed(1)}%
+                            </td>
+                          </tr>
+                        ))}
+                    </React.Fragment>
                   );
                 })}
               </tbody>
@@ -1553,43 +1943,91 @@ export default function OrderOverviewCarbon({
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
-                {korScrubBatches.map((b, idx) => (
-                  <tr key={`${b.shipDate || 'inv'}-${idx}`} className="hover:bg-zinc-50/80 dark:hover:bg-zinc-900/50">
-                    <td className="py-2.5 pl-4 pr-2 whitespace-nowrap">
-                      <span className="inline-flex rounded border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
-                        {b.isInvalid ? t('carbon.invalidDateBatch') : t('carbon.batchLabel', { n: b.batchNo })}
-                      </span>
-                    </td>
-                    <td className="px-2.5 py-2.5 font-mono text-xs font-medium text-zinc-800 dark:text-zinc-200 whitespace-nowrap">
-                      {b.shipDate || b.rawDate || '-'}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400">
-                      {formatNumber(b.orderCount)}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                      {formatNumber(b.wgtWorksheet, 1)}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                      {formatNumber(b.wgtInboundWHSW, 1)}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400">
-                      {formatNumber(b.remainingKg, 1)}
-                    </td>
-                    <td className="py-2.5 pl-2.5 pr-4 text-right whitespace-nowrap">
-                      <div className="flex items-center justify-end gap-2">
-                        <div className="h-2 w-20 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
-                          <div
-                            className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400"
-                            style={{ width: `${Math.min(100, Math.max(0, b.pctDone))}%` }}
-                          />
-                        </div>
-                        <span className="w-12 text-right font-mono tabular-nums text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                          {b.pctDone.toFixed(1)}%
-                        </span>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {korScrubBatches.map((b, idx) => {
+                  const rowKey = `ks:${b.shipDate || 'inv'}-${idx}`;
+                  const isOpen = Boolean(expandedRows[rowKey]);
+                  return (
+                    <React.Fragment key={rowKey}>
+                      <tr
+                        onClick={() => toggleExpandRow(rowKey)}
+                        className={`cursor-pointer transition-colors ${
+                          isOpen
+                            ? 'bg-zinc-50 dark:bg-zinc-900/70'
+                            : 'hover:bg-zinc-50/80 dark:hover:bg-zinc-900/50'
+                        }`}
+                      >
+                        <td className="py-2.5 pl-4 pr-2 whitespace-nowrap">
+                          <div className="flex items-center gap-2">
+                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-zinc-200 bg-white text-zinc-500 dark:border-zinc-700 dark:bg-zinc-900">
+                              {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                            </span>
+                            <span className="inline-flex rounded border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
+                              {b.isInvalid ? t('carbon.invalidDateBatch') : t('carbon.batchLabel', { n: b.batchNo })}
+                            </span>
+                            <span className="text-[10px] font-mono text-zinc-400">
+                              {b.products.length} {t('productName')}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-2.5 py-2.5 font-mono text-xs font-medium text-zinc-800 dark:text-zinc-200 whitespace-nowrap">
+                          {b.shipDate || b.rawDate || '-'}
+                        </td>
+                        <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400">
+                          {formatNumber(b.orderCount)}
+                        </td>
+                        <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                          {formatNumber(b.wgtWorksheet, 1)}
+                        </td>
+                        <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                          {formatNumber(b.wgtInboundWHSW, 1)}
+                        </td>
+                        <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400">
+                          {formatNumber(b.remainingKg, 1)}
+                        </td>
+                        <td className="py-2.5 pl-2.5 pr-4 text-right whitespace-nowrap">
+                          <div className="flex items-center justify-end gap-2">
+                            <div className="h-2 w-20 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+                              <div
+                                className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400"
+                                style={{ width: `${Math.min(100, Math.max(0, b.pctDone))}%` }}
+                              />
+                            </div>
+                            <span className="w-12 text-right font-mono tabular-nums text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                              {b.pctDone.toFixed(1)}%
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+
+                      {isOpen &&
+                        b.products.map((p) => (
+                          <tr
+                            key={`${rowKey}-${p.id}`}
+                            className="bg-zinc-50/70 dark:bg-zinc-900/40 text-xs"
+                          >
+                            <td colSpan={2} className="py-2 pl-11 pr-2 max-w-[340px]">
+                              <ProductDetailCell item={p} showType />
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums text-[11px] text-zinc-500">
+                              {formatNumber(p.orderCount)}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums text-[11px] font-medium text-zinc-800 dark:text-zinc-200">
+                              {formatNumber(p.wgtWorksheet, 1)}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                              {formatNumber(p.wgtInboundWHSW, 1)}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums text-[11px] text-zinc-500">
+                              {formatNumber(p.remainingKg, 1)}
+                            </td>
+                            <td className="py-2 pl-2.5 pr-4 text-right font-mono tabular-nums text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 whitespace-nowrap">
+                              {p.pctDone.toFixed(1)}%
+                            </td>
+                          </tr>
+                        ))}
+                    </React.Fragment>
+                  );
+                })}
               </tbody>
               {korScrubBatches.length > 0 && (
                 <tfoot>
@@ -1679,53 +2117,105 @@ export default function OrderOverviewCarbon({
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
-                {gsmTableData.rows.map((g) => (
-                  <tr
-                    key={g.id}
-                    onClick={() => gsmTableData.mode === 'groups' && setGsmBucketFilter(g.id)}
-                    className={`${
-                      gsmTableData.mode === 'groups' ? 'cursor-pointer' : ''
-                    } hover:bg-zinc-50/80 dark:hover:bg-zinc-900/50`}
-                  >
-                    <td className="py-2.5 pl-4 pr-2 font-medium text-zinc-900 dark:text-zinc-100">
-                      {gsmTableData.mode === 'groups' ? (
-                        <span className="inline-flex rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-xs font-bold text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
-                          GSM {g.label}
-                        </span>
-                      ) : (
-                        <span className="truncate block max-w-[260px]" title={g.label}>{g.label}</span>
-                      )}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400">
-                      {formatNumber(g.orderCount)}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                      {formatNumber(g.wgtWorksheet, 1)}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400">
-                      {g.sharePct.toFixed(1)}%
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                      {formatNumber(g.wgtInboundWHSW, 1)}
-                    </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400">
-                      {formatNumber(g.remainingKg, 1)}
-                    </td>
-                    <td className="py-2.5 pl-2.5 pr-4 text-right whitespace-nowrap">
-                      <div className="flex items-center justify-end gap-2">
-                        <div className="h-2 w-20 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
-                          <div
-                            className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400"
-                            style={{ width: `${Math.min(100, Math.max(0, g.pctDone))}%` }}
-                          />
-                        </div>
-                        <span className="w-12 text-right font-mono tabular-nums text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                          {g.pctDone.toFixed(1)}%
-                        </span>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {gsmTableData.rows.map((g) => {
+                  const isBuyerMode = gsmTableData.mode === 'buyers';
+                  const rowKey = `gsm:${gsmBucketFilter}:${g.id}`;
+                  const isOpen = isBuyerMode && Boolean(expandedRows[rowKey]);
+                  return (
+                    <React.Fragment key={g.id}>
+                      <tr
+                        onClick={() =>
+                          gsmTableData.mode === 'groups'
+                            ? setGsmBucketFilter(g.id)
+                            : toggleExpandRow(rowKey)
+                        }
+                        className={`cursor-pointer transition-colors ${
+                          isOpen
+                            ? 'bg-zinc-50 dark:bg-zinc-900/70'
+                            : 'hover:bg-zinc-50/80 dark:hover:bg-zinc-900/50'
+                        }`}
+                      >
+                        <td className="py-2.5 pl-4 pr-2 font-medium text-zinc-900 dark:text-zinc-100">
+                          {gsmTableData.mode === 'groups' ? (
+                            <span className="inline-flex rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-xs font-bold text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
+                              GSM {g.label}
+                            </span>
+                          ) : (
+                            <div className="flex items-center gap-2 max-w-[280px]">
+                              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-zinc-200 bg-white text-zinc-500 dark:border-zinc-700 dark:bg-zinc-900">
+                                {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="truncate font-semibold" title={g.label}>{g.label}</div>
+                                <div className="text-[10px] font-mono text-zinc-400">
+                                  {(g.products || []).length} {t('productName')}
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400">
+                          {formatNumber(g.orderCount)}
+                        </td>
+                        <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                          {formatNumber(g.wgtWorksheet, 1)}
+                        </td>
+                        <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400">
+                          {g.sharePct.toFixed(1)}%
+                        </td>
+                        <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                          {formatNumber(g.wgtInboundWHSW, 1)}
+                        </td>
+                        <td className="px-2.5 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400">
+                          {formatNumber(g.remainingKg, 1)}
+                        </td>
+                        <td className="py-2.5 pl-2.5 pr-4 text-right whitespace-nowrap">
+                          <div className="flex items-center justify-end gap-2">
+                            <div className="h-2 w-20 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+                              <div
+                                className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400"
+                                style={{ width: `${Math.min(100, Math.max(0, g.pctDone))}%` }}
+                              />
+                            </div>
+                            <span className="w-12 text-right font-mono tabular-nums text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                              {g.pctDone.toFixed(1)}%
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+
+                      {isOpen &&
+                        (g.products || []).map((p) => (
+                          <tr
+                            key={`${rowKey}-${p.id}`}
+                            className="bg-zinc-50/70 dark:bg-zinc-900/40 text-xs"
+                          >
+                            <td className="py-2 pl-11 pr-2 max-w-[300px]">
+                              <ProductDetailCell item={p} showGsm />
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums text-[11px] text-zinc-500">
+                              {formatNumber(p.orderCount)}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums text-[11px] font-medium text-zinc-800 dark:text-zinc-200">
+                              {formatNumber(p.wgtWorksheet, 1)}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums text-[11px] text-zinc-500">
+                              {(stats.totalWorksheet > 0 ? (p.wgtWorksheet / stats.totalWorksheet) * 100 : 0).toFixed(1)}%
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                              {formatNumber(p.wgtInboundWHSW, 1)}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono tabular-nums text-[11px] text-zinc-500">
+                              {formatNumber(p.remainingKg, 1)}
+                            </td>
+                            <td className="py-2 pl-2.5 pr-4 text-right font-mono tabular-nums text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 whitespace-nowrap">
+                              {p.pctDone.toFixed(1)}%
+                            </td>
+                          </tr>
+                        ))}
+                    </React.Fragment>
+                  );
+                })}
               </tbody>
               {gsmTableData.totals && (
                 <tfoot>
@@ -1857,5 +2347,48 @@ function CarbonStatusBadge({ status, t }) {
       <CircleDashed className="h-3 w-3" />
       {t('carbon.statusNotStarted')}
     </span>
+  );
+}
+
+function ProductDetailCell({ item, showType = false, showGsm = false }) {
+  return (
+    <div className="flex flex-col min-w-0">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {item.productCode && (
+          <span className="rounded border border-zinc-200 bg-white px-1.5 py-0 font-mono text-[10px] font-semibold text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100">
+            {item.productCode}
+          </span>
+        )}
+        {item.poCount > 0 && (
+          <span className="font-mono text-[10px] text-zinc-400">
+            {item.poCount} PO
+          </span>
+        )}
+        {showType && item.productType && (
+          <span
+            className={`rounded px-1 py-0 font-mono text-[9px] font-semibold ${
+              item.productType === 'PD'
+                ? 'bg-teal-500/10 text-teal-700 dark:text-teal-400'
+                : item.productType === 'YD'
+                ? 'bg-violet-500/10 text-violet-700 dark:text-violet-400'
+                : 'bg-zinc-200/80 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400'
+            }`}
+          >
+            {item.productType}
+          </span>
+        )}
+        {showGsm && item.gsm && (
+          <span className="rounded bg-zinc-200/80 px-1 py-0 font-mono text-[9px] font-semibold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+            {item.gsm} GSM
+          </span>
+        )}
+      </div>
+      <span
+        className="mt-0.5 truncate text-[11px] text-zinc-700 dark:text-zinc-300"
+        title={item.productName}
+      >
+        {item.productName}
+      </span>
+    </div>
   );
 }
