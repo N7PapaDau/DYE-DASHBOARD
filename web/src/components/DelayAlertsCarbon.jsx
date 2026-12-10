@@ -75,6 +75,7 @@ export default function DelayAlertsCarbon({
       overdue: 0,
       within: 0,
       totalRemainingKg: 0,
+      totalArrangedPendingKg: 0,
       pd: { count: 0, remainingKg: 0, overdue: 0 },
       yd: { count: 0, remainingKg: 0, overdue: 0 },
       loop: { count: 0, remainingKg: 0, overdue: 0 },
@@ -83,18 +84,19 @@ export default function DelayAlertsCarbon({
     };
 
     const catBuckets = {
-      PD: { name: t('carbon.pdShortLabel'), waitFabricKg: 0, overdueReadyKg: 0, urgentReadyKg: 0, totalKg: 0, count: 0 },
-      YD: { name: t('carbon.ydShortLabel'), waitFabricKg: 0, overdueReadyKg: 0, urgentReadyKg: 0, totalKg: 0, count: 0 },
-      LOOP: { name: t('carbon.loopOrderLabel'), waitFabricKg: 0, overdueReadyKg: 0, urgentReadyKg: 0, totalKg: 0, count: 0 },
-      BEST: { name: t('carbon.bestMachineLabel'), waitFabricKg: 0, overdueReadyKg: 0, urgentReadyKg: 0, totalKg: 0, count: 0 },
+      PD: { name: t('carbon.pdShortLabel'), waitFabricKg: 0, arrangedPendingKg: 0, overdueReadyKg: 0, urgentReadyKg: 0, totalKg: 0, count: 0 },
+      YD: { name: t('carbon.ydShortLabel'), waitFabricKg: 0, arrangedPendingKg: 0, overdueReadyKg: 0, urgentReadyKg: 0, totalKg: 0, count: 0 },
+      LOOP: { name: t('carbon.loopOrderLabel'), waitFabricKg: 0, arrangedPendingKg: 0, overdueReadyKg: 0, urgentReadyKg: 0, totalKg: 0, count: 0 },
+      BEST: { name: t('carbon.bestMachineLabel'), waitFabricKg: 0, arrangedPendingKg: 0, overdueReadyKg: 0, urgentReadyKg: 0, totalKg: 0, count: 0 },
     };
     const buyerChartMap = new Map();
 
-    const addBucket = (bucket, isOverdue, totalKg, waitKg) => {
+    const addBucket = (bucket, isOverdue, totalKg, waitKg, arrangedKg) => {
       const readyKg = Math.max(0, totalKg - waitKg);
       bucket.count++;
       bucket.totalKg += totalKg;
       bucket.waitFabricKg += waitKg;
+      bucket.arrangedPendingKg += arrangedKg;
       if (isOverdue) bucket.overdueReadyKg += readyKg;
       else bucket.urgentReadyKg += readyKg;
     };
@@ -112,18 +114,19 @@ export default function DelayAlertsCarbon({
       if (r.alertLevel !== 'overdue' && r.alertLevel !== 'urgent') continue;
 
       const rowStockKg = stockByOrderId?.get(r.id) || 0;
-      const { neededFabricKg } = getOrderFabricMetrics(r);
+      const { arrangedPendingKg, neededFabricKg } = getOrderFabricMetrics(r);
       const waitingFabricKg = Math.min(
         r.remainingKg,
         Math.max(0, neededFabricKg - rowStockKg)
       );
       const isWaitingFabric = waitingFabricKg > 1;
 
-      alerts.push({ ...r, rowStockKg, waitingFabricKg, isWaitingFabric });
+      alerts.push({ ...r, rowStockKg, arrangedPendingKg, neededFabricKg, waitingFabricKg, isWaitingFabric });
 
       const isOverdue = r.alertLevel === 'overdue';
       s.total++;
       s.totalRemainingKg += r.remainingKg;
+      s.totalArrangedPendingKg += arrangedPendingKg;
       if (isOverdue) s.overdue++;
       else s.within++;
 
@@ -137,39 +140,40 @@ export default function DelayAlertsCarbon({
         s.pd.count++;
         s.pd.remainingKg += r.remainingKg;
         if (isOverdue) s.pd.overdue++;
-        addBucket(catBuckets.PD, isOverdue, r.remainingKg, waitingFabricKg);
+        addBucket(catBuckets.PD, isOverdue, r.remainingKg, waitingFabricKg, arrangedPendingKg);
       } else if (r.productType === 'YD') {
         s.yd.count++;
         s.yd.remainingKg += r.remainingKg;
         if (isOverdue) s.yd.overdue++;
-        addBucket(catBuckets.YD, isOverdue, r.remainingKg, waitingFabricKg);
+        addBucket(catBuckets.YD, isOverdue, r.remainingKg, waitingFabricKg, arrangedPendingKg);
       }
 
       if (r.checkLoop) {
         s.loop.count++;
         s.loop.remainingKg += r.remainingKg;
         if (isOverdue) s.loop.overdue++;
-        addBucket(catBuckets.LOOP, isOverdue, r.remainingKg, waitingFabricKg);
+        addBucket(catBuckets.LOOP, isOverdue, r.remainingKg, waitingFabricKg, arrangedPendingKg);
       }
 
       if (r.checkAutoSewing) {
         s.best.count++;
         s.best.remainingKg += r.remainingKg;
         if (isOverdue) s.best.overdue++;
-        addBucket(catBuckets.BEST, isOverdue, r.remainingKg, waitingFabricKg);
+        addBucket(catBuckets.BEST, isOverdue, r.remainingKg, waitingFabricKg, arrangedPendingKg);
       }
 
       if (!buyerChartMap.has(r.customer)) {
         buyerChartMap.set(r.customer, {
           fullName: r.customer,
           waitFabricKg: 0,
+          arrangedPendingKg: 0,
           overdueReadyKg: 0,
           urgentReadyKg: 0,
           totalKg: 0,
           count: 0,
         });
       }
-      addBucket(buyerChartMap.get(r.customer), isOverdue, r.remainingKg, waitingFabricKg);
+      addBucket(buyerChartMap.get(r.customer), isOverdue, r.remainingKg, waitingFabricKg, arrangedPendingKg);
     }
 
     alerts.sort((a, b) => (a.daysToShip ?? 9999) - (b.daysToShip ?? 9999));
@@ -181,6 +185,7 @@ export default function DelayAlertsCarbon({
         name: b.fullName.length > 20 ? `${b.fullName.slice(0, 20)}…` : b.fullName,
         fullName: b.fullName,
         waitFabricKg: Math.round(b.waitFabricKg),
+        arrangedPendingKg: Math.round(b.arrangedPendingKg),
         overdueReadyKg: Math.round(b.overdueReadyKg),
         urgentReadyKg: Math.round(b.urgentReadyKg),
         totalKg: Math.round(b.totalKg),
@@ -192,6 +197,7 @@ export default function DelayAlertsCarbon({
         name: c.name,
         fullName: c.name,
         waitFabricKg: Math.round(c.waitFabricKg),
+        arrangedPendingKg: Math.round(c.arrangedPendingKg),
         overdueReadyKg: Math.round(c.overdueReadyKg),
         urgentReadyKg: Math.round(c.urgentReadyKg),
         totalKg: Math.round(c.totalKg),
@@ -249,6 +255,7 @@ export default function DelayAlertsCarbon({
           bestCount: 0,
           waitFabricCount: 0,
           waitingFabricKg: 0,
+          arrangedPendingKg: 0,
           rowStockKg: 0,
           wgtWorksheet: 0,
           wgtProduct: 0,
@@ -271,6 +278,7 @@ export default function DelayAlertsCarbon({
         b.waitFabricCount++;
         b.waitingFabricKg += r.waitingFabricKg;
       }
+      b.arrangedPendingKg += r.arrangedPendingKg || 0;
       b.rowStockKg += r.rowStockKg;
       b.wgtWorksheet += r.wgtWorksheet;
       b.wgtProduct += r.wgtProduct;
@@ -297,12 +305,14 @@ export default function DelayAlertsCarbon({
   const tableTotals = useMemo(() => {
     let wgtWorksheet = 0;
     let wgtInboundWHSW = 0;
+    let arrangedPendingKg = 0;
     let rowStockKg = 0;
     let remainingKg = 0;
     let waitingFabricKg = 0;
     for (const r of filteredOrders) {
       wgtWorksheet += r.wgtWorksheet;
       wgtInboundWHSW += r.wgtInboundWHSW;
+      arrangedPendingKg += r.arrangedPendingKg || 0;
       rowStockKg += r.rowStockKg;
       remainingKg += r.remainingKg;
       waitingFabricKg += r.waitingFabricKg;
@@ -311,6 +321,7 @@ export default function DelayAlertsCarbon({
       orders: filteredOrders.length,
       wgtWorksheet,
       wgtInboundWHSW,
+      arrangedPendingKg,
       rowStockKg,
       remainingKg,
       waitingFabricKg,
@@ -343,6 +354,8 @@ export default function DelayAlertsCarbon({
       t('carbon.loopOrderLabel'),
       t('carbon.bestMachineLabel'),
       'WgtWorksheet (kg)',
+      'WgtArrange (kg)',
+      `${t('carbon.fabricArrangedCol')} (kg)`,
       'WgtProduct (kg)',
       `${t('carbon.cardInboundLabel')} (kg)`,
       `${t('carbon.fabricStockShort')} (kg)`,
@@ -363,6 +376,8 @@ export default function DelayAlertsCarbon({
       r.checkLoop ? 'YES (Loop)' : '',
       r.checkAutoSewing ? 'YES (Best Machine)' : '',
       r.wgtWorksheet.toFixed(2),
+      (r.wgtArrange || 0).toFixed(2),
+      (r.arrangedPendingKg || 0).toFixed(2),
       r.wgtProduct.toFixed(2),
       r.wgtInboundWHSW.toFixed(2),
       (r.rowStockKg || 0).toFixed(2),
@@ -540,6 +555,7 @@ export default function DelayAlertsCarbon({
           overdue={stats.waitFabric.overdue}
           remainingKg={stats.waitFabric.shortageKg}
           remainingLabel={t('carbon.waitingFabricShortKg')}
+          extraNote={`${t('carbon.fabricArrangedNote')}: ${formatNumber(stats.totalArrangedPendingKg, 0)} kg`}
           accent="violet"
           t={t}
         />
@@ -555,6 +571,10 @@ export default function DelayAlertsCarbon({
               </h3>
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                 {t('carbon.alertsChartSub')} ·{' '}
+                <span className="font-mono font-medium text-indigo-700 dark:text-indigo-400">
+                  {t('carbon.fabricArrangedCol')}: {formatNumber(stats.totalArrangedPendingKg, 0)} kg
+                </span>{' '}
+                ·{' '}
                 <span className="font-mono font-medium text-violet-700 dark:text-violet-400">
                   {t('carbon.waitingFabricLabel')}: {stats.waitFabric.count} {t('orders')} ({formatNumber(stats.waitFabric.shortageKg, 0)} kg)
                 </span>
@@ -638,6 +658,15 @@ export default function DelayAlertsCarbon({
                             </span>
                             <strong className="text-violet-700 dark:text-violet-400">
                               {formatNumber(p.waitFabricKg, 0)} kg
+                            </strong>
+                          </div>
+                          <div className="flex items-center justify-between gap-4">
+                            <span className="inline-flex items-center gap-1.5 font-sans text-zinc-600 dark:text-zinc-300">
+                              <span className="h-2 w-2 rounded-sm bg-indigo-500" />
+                              {t('carbon.fabricBalanceArranged')}
+                            </span>
+                            <strong className="text-indigo-700 dark:text-indigo-400">
+                              {formatNumber(p.arrangedPendingKg || 0, 0)} kg
                             </strong>
                           </div>
                           <div className="flex items-center justify-between gap-4">
@@ -869,6 +898,9 @@ export default function DelayAlertsCarbon({
                     </span>
                   </th>
                   <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">
+                    {t('carbon.fabricArrangedCol')}
+                  </th>
+                  <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">
                     {t('carbon.fabricStockShort')} (kg)
                   </th>
                   <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">
@@ -964,6 +996,10 @@ export default function DelayAlertsCarbon({
                           {formatNumber(b.wgtWorksheet, 1)}
                         </td>
 
+                        <td className="px-2 py-3 text-right font-mono tabular-nums text-xs font-medium text-indigo-700 dark:text-indigo-400 whitespace-nowrap">
+                          {formatNumber(b.arrangedPendingKg || 0, 1)}
+                        </td>
+
                         <td className="px-2 py-3 text-right font-mono tabular-nums text-xs font-medium text-blue-700 dark:text-blue-400 whitespace-nowrap">
                           {formatNumber(b.rowStockKg, 1)}
                         </td>
@@ -992,10 +1028,22 @@ export default function DelayAlertsCarbon({
                         b.orders.map((r) => (
                           <tr key={r.id} className="bg-zinc-50/70 dark:bg-zinc-900/40 text-xs">
                             <td className="py-2.5 pl-10 pr-2">
-                              <div className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">
-                                {r.worksheetNo}
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">
+                                  {r.worksheetNo}
+                                </span>
+                                {r.poCode && (
+                                  <span className="font-mono text-[10px] text-zinc-500 dark:text-zinc-400">
+                                    {r.poCode}
+                                  </span>
+                                )}
+                                {r.productCode && (
+                                  <span className="rounded border border-zinc-200 bg-white px-1 py-0.2 font-mono text-[10px] text-zinc-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400">
+                                    {r.productCode}
+                                  </span>
+                                )}
                               </div>
-                              <div className="max-w-[200px] truncate text-[11px] text-zinc-500" title={r.productName}>
+                              <div className="mt-0.5 max-w-[230px] truncate text-[11px] text-zinc-500" title={r.productName}>
                                 {r.productName}
                               </div>
                             </td>
@@ -1023,6 +1071,9 @@ export default function DelayAlertsCarbon({
                             <td className="px-2 py-2.5 text-right font-mono tabular-nums">
                               {formatNumber(r.wgtWorksheet, 1)}
                             </td>
+                            <td className="px-2 py-2.5 text-right font-mono tabular-nums text-indigo-700 dark:text-indigo-400">
+                              {formatNumber(r.arrangedPendingKg || 0, 1)}
+                            </td>
                             <td className="px-2 py-2.5 text-right font-mono tabular-nums text-blue-700 dark:text-blue-400">
                               {formatNumber(r.rowStockKg, 1)}
                             </td>
@@ -1048,7 +1099,7 @@ export default function DelayAlertsCarbon({
                 })}
                 {groupedBuyers.length === 0 && (
                   <tr>
-                    <td colSpan={9} className="py-12 text-center text-xs text-emerald-700 dark:text-emerald-400 font-medium">
+                    <td colSpan={10} className="py-12 text-center text-xs text-emerald-700 dark:text-emerald-400 font-medium">
                       <span className="inline-flex items-center gap-2">
                         <CheckCircle2 className="h-4 w-4" />
                         {t('noAlertOrders')}
@@ -1065,6 +1116,9 @@ export default function DelayAlertsCarbon({
                     </td>
                     <td className="px-2 py-2.5 text-right font-mono tabular-nums text-xs">
                       {formatNumber(tableTotals.wgtWorksheet, 1)}
+                    </td>
+                    <td className="px-2 py-2.5 text-right font-mono tabular-nums text-xs text-indigo-700 dark:text-indigo-400">
+                      {formatNumber(tableTotals.arrangedPendingKg, 1)}
                     </td>
                     <td className="px-2 py-2.5 text-right font-mono tabular-nums text-xs text-blue-700 dark:text-blue-400">
                       {formatNumber(tableTotals.rowStockKg, 1)}
@@ -1096,6 +1150,7 @@ export default function DelayAlertsCarbon({
                   <th className="px-2 py-2.5 font-medium whitespace-nowrap">{t('carbon.tagsCol')}</th>
                   <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">Worksheet (kg)</th>
                   <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.cardInboundLabel')}</th>
+                  <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.fabricArrangedCol')}</th>
                   <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.fabricStockShort')} (kg)</th>
                   <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('remainingCol')}</th>
                   <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.waitingFabricLabel')} (kg)</th>
@@ -1144,6 +1199,9 @@ export default function DelayAlertsCarbon({
                     <td className="px-2 py-2.5 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
                       {formatNumber(r.wgtInboundWHSW, 1)}
                     </td>
+                    <td className="px-2 py-2.5 text-right font-mono tabular-nums text-indigo-700 dark:text-indigo-400">
+                      {formatNumber(r.arrangedPendingKg || 0, 1)}
+                    </td>
                     <td className="px-2 py-2.5 text-right font-mono tabular-nums text-blue-700 dark:text-blue-400">
                       {formatNumber(r.rowStockKg, 1)}
                     </td>
@@ -1166,7 +1224,7 @@ export default function DelayAlertsCarbon({
                 ))}
                 {filteredOrders.length === 0 && (
                   <tr>
-                    <td colSpan={11} className="py-12 text-center text-xs text-emerald-700 dark:text-emerald-400 font-medium">
+                    <td colSpan={12} className="py-12 text-center text-xs text-emerald-700 dark:text-emerald-400 font-medium">
                       <span className="inline-flex items-center gap-2">
                         <CheckCircle2 className="h-4 w-4" />
                         {t('noAlertOrders')}
@@ -1186,6 +1244,9 @@ export default function DelayAlertsCarbon({
                     </td>
                     <td className="px-2 py-2.5 text-right font-mono tabular-nums text-xs text-emerald-700 dark:text-emerald-400">
                       {formatNumber(tableTotals.wgtInboundWHSW, 1)}
+                    </td>
+                    <td className="px-2 py-2.5 text-right font-mono tabular-nums text-xs text-indigo-700 dark:text-indigo-400">
+                      {formatNumber(tableTotals.arrangedPendingKg, 1)}
                     </td>
                     <td className="px-2 py-2.5 text-right font-mono tabular-nums text-xs text-blue-700 dark:text-blue-400">
                       {formatNumber(tableTotals.rowStockKg, 1)}

@@ -103,19 +103,20 @@ export default function OverviewPendingAndOverdueCarbon({
     let waitFabricKg = 0;
 
     const catBuckets = {
-      PD: { name: 'PD (Nhuộm sau)', waitFabricKg: 0, overdueReadyKg: 0, urgentReadyKg: 0, totalKg: 0, count: 0 },
-      YD: { name: 'YD (Nhuộm trước)', waitFabricKg: 0, overdueReadyKg: 0, urgentReadyKg: 0, totalKg: 0, count: 0 },
-      LOOP: { name: t('carbon.loopOrderLabel'), waitFabricKg: 0, overdueReadyKg: 0, urgentReadyKg: 0, totalKg: 0, count: 0 },
-      BEST: { name: t('carbon.bestMachineLabel'), waitFabricKg: 0, overdueReadyKg: 0, urgentReadyKg: 0, totalKg: 0, count: 0 },
+      PD: { name: 'PD (Nhuộm sau)', waitFabricKg: 0, arrangedPendingKg: 0, overdueReadyKg: 0, urgentReadyKg: 0, totalKg: 0, count: 0 },
+      YD: { name: 'YD (Nhuộm trước)', waitFabricKg: 0, arrangedPendingKg: 0, overdueReadyKg: 0, urgentReadyKg: 0, totalKg: 0, count: 0 },
+      LOOP: { name: t('carbon.loopOrderLabel'), waitFabricKg: 0, arrangedPendingKg: 0, overdueReadyKg: 0, urgentReadyKg: 0, totalKg: 0, count: 0 },
+      BEST: { name: t('carbon.bestMachineLabel'), waitFabricKg: 0, arrangedPendingKg: 0, overdueReadyKg: 0, urgentReadyKg: 0, totalKg: 0, count: 0 },
     };
 
     const buyerMap = new Map();
 
-    const addBucket = (bucket, isOverdue, totalKg, waitKg) => {
+    const addBucket = (bucket, isOverdue, totalKg, waitKg, arrangedKg) => {
       const readyKg = Math.max(0, totalKg - waitKg);
       bucket.count++;
       bucket.totalKg += totalKg;
       bucket.waitFabricKg += waitKg;
+      bucket.arrangedPendingKg += arrangedKg;
       if (isOverdue) bucket.overdueReadyKg += readyKg;
       else bucket.urgentReadyKg += readyKg;
     };
@@ -127,7 +128,7 @@ export default function OverviewPendingAndOverdueCarbon({
       const kg = r.remainingKg;
 
       const rowStockKg = stockByOrderId?.get(r.id) || 0;
-      const { neededFabricKg } = getOrderFabricMetrics(r);
+      const { arrangedPendingKg, neededFabricKg } = getOrderFabricMetrics(r);
       const rowWaitFabKg = Math.min(kg, Math.max(0, neededFabricKg - rowStockKg));
       const isWaitFab = rowWaitFabKg > 1;
 
@@ -147,31 +148,32 @@ export default function OverviewPendingAndOverdueCarbon({
 
       if (r.productType === 'PD') {
         pdCount++;
-        addBucket(catBuckets.PD, isOverdue, kg, rowWaitFabKg);
+        addBucket(catBuckets.PD, isOverdue, kg, rowWaitFabKg, arrangedPendingKg);
       } else if (r.productType === 'YD') {
         ydCount++;
-        addBucket(catBuckets.YD, isOverdue, kg, rowWaitFabKg);
+        addBucket(catBuckets.YD, isOverdue, kg, rowWaitFabKg, arrangedPendingKg);
       }
       if (r.checkLoop) {
         loopCount++;
-        addBucket(catBuckets.LOOP, isOverdue, kg, rowWaitFabKg);
+        addBucket(catBuckets.LOOP, isOverdue, kg, rowWaitFabKg, arrangedPendingKg);
       }
       if (r.checkAutoSewing) {
         bestCount++;
-        addBucket(catBuckets.BEST, isOverdue, kg, rowWaitFabKg);
+        addBucket(catBuckets.BEST, isOverdue, kg, rowWaitFabKg, arrangedPendingKg);
       }
 
       if (!buyerMap.has(r.customer)) {
         buyerMap.set(r.customer, {
           fullName: r.customer,
           waitFabricKg: 0,
+          arrangedPendingKg: 0,
           overdueReadyKg: 0,
           urgentReadyKg: 0,
           totalKg: 0,
           count: 0,
         });
       }
-      addBucket(buyerMap.get(r.customer), isOverdue, kg, rowWaitFabKg);
+      addBucket(buyerMap.get(r.customer), isOverdue, kg, rowWaitFabKg, arrangedPendingKg);
     }
 
     const topBuyers = Array.from(buyerMap.values())
@@ -181,6 +183,7 @@ export default function OverviewPendingAndOverdueCarbon({
         name: b.fullName.length > 18 ? `${b.fullName.slice(0, 18)}…` : b.fullName,
         fullName: b.fullName,
         waitFabricKg: Math.round(b.waitFabricKg),
+        arrangedPendingKg: Math.round(b.arrangedPendingKg),
         overdueReadyKg: Math.round(b.overdueReadyKg),
         urgentReadyKg: Math.round(b.urgentReadyKg),
         totalKg: Math.round(b.totalKg),
@@ -192,6 +195,7 @@ export default function OverviewPendingAndOverdueCarbon({
         name: c.name,
         fullName: c.name,
         waitFabricKg: Math.round(c.waitFabricKg),
+        arrangedPendingKg: Math.round(c.arrangedPendingKg),
         overdueReadyKg: Math.round(c.overdueReadyKg),
         urgentReadyKg: Math.round(c.urgentReadyKg),
         totalKg: Math.round(c.totalKg),
@@ -509,6 +513,15 @@ export default function OverviewPendingAndOverdueCarbon({
                               </span>
                               <strong className="text-violet-700 dark:text-violet-400">
                                 {formatNumber(p.waitFabricKg, 0)} kg
+                              </strong>
+                            </div>
+                            <div className="flex items-center justify-between gap-4">
+                              <span className="inline-flex items-center gap-1.5 font-sans text-zinc-600 dark:text-zinc-300">
+                                <span className="h-2 w-2 rounded-sm bg-indigo-500" />
+                                {t('carbon.fabricBalanceArranged')}
+                              </span>
+                              <strong className="text-indigo-700 dark:text-indigo-400">
+                                {formatNumber(p.arrangedPendingKg || 0, 0)} kg
                               </strong>
                             </div>
                             <div className="flex items-center justify-between gap-4">
