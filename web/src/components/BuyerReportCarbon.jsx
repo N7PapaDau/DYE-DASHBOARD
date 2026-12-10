@@ -32,7 +32,7 @@ import {
   Boxes,
   BarChart3,
 } from 'lucide-react';
-import { formatNumber } from '../utils/dataParser';
+import { formatNumber, getOrderFabricMetrics } from '../utils/dataParser';
 import { downloadCsv } from '../utils/exportExcel';
 
 function getDyeStatus(completedCount, orderCount, wgtWorksheet, wgtInboundWHSW, dyeingProgressWgt) {
@@ -96,8 +96,8 @@ export default function BuyerReportCarbon({
 
     for (const r of rows) {
       const rowStockKg = stockByOrderId?.get(r.id) || 0;
-      const rowRemKg = Math.max(0, r.wgtWorksheet - r.wgtInboundWHSW);
-      const rowShortKg = Math.max(0, rowRemKg - rowStockKg);
+      const { neededFabricKg } = getOrderFabricMetrics(r);
+      const rowShortKg = Math.max(0, neededFabricKg - rowStockKg);
 
       totalWgt += r.wgtWorksheet;
       totalMatchedStock += rowStockKg;

@@ -66,7 +66,9 @@ export function OverviewFabricAlertCards({
   const shortagePartial = isProdMode ? summary.realShortagePartialCount : summary.partialShortageCount;
   const shortageZero = isProdMode ? summary.realShortageZeroCount : summary.zeroStockCount;
 
-  const balanceStockTerm = isProdMode ? summary.appliedProductCodeStockKg : summary.matchedStockKg;
+  const balanceStockTerm = isProdMode
+    ? summary.appliedProductCodeStockKg
+    : summary.appliedMatchedStockKg;
   const balanceDeltaKg = isProdMode ? summary.balanceDeltaProductCodeKg : summary.balanceDeltaPoKg;
   const balanceDeltaPct = isProdMode ? summary.balanceDeltaProductCodePct : summary.balanceDeltaPoPct;
 
@@ -361,9 +363,9 @@ export function OverviewFabricAlertCards({
                   </span>
                 </div>
                 <p className="mt-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-                  {t('carbon.fabricInDyeNote')}:{' '}
-                  <strong className="font-mono text-zinc-700 dark:text-zinc-300">
-                    {formatNumber(summary.totalInDyeWipKg, 0)} kg
+                  {t('carbon.fabricArrangedNote')}:{' '}
+                  <strong className="font-mono text-indigo-700 dark:text-indigo-400">
+                    {formatNumber(summary.totalArrangedPendingKg || 0, 0)} kg
                   </strong>
                 </p>
               </div>
@@ -383,7 +385,7 @@ export function OverviewFabricAlertCards({
             </button>
           </div>
 
-          {/* Live Mass-Balance Verification Strip (Orders - Sewing - Order Stock - Shortage ≈ 0) */}
+          {/* Live Mass-Balance Verification Strip (Orders - Sewing - Prepared(WgtArrange) - Order Stock - Shortage ≈ 0) */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200/80 bg-zinc-50/70 px-3.5 py-2 text-[11px] dark:border-zinc-800 dark:bg-zinc-900/40">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-zinc-600 dark:text-zinc-400">
               <span className="inline-flex items-center gap-1 font-sans font-semibold text-zinc-700 dark:text-zinc-200">
@@ -398,6 +400,11 @@ export function OverviewFabricAlertCards({
               <span>
                 <strong className="text-emerald-700 dark:text-emerald-400">{formatNumber(summary.totalDeliveredSewingKg, 1)}</strong>{' '}
                 <span className="font-sans text-[10px] text-zinc-400">({t('carbon.fabricBalanceSew')})</span>
+              </span>
+              <span>−</span>
+              <span>
+                <strong className="text-indigo-700 dark:text-indigo-400">{formatNumber(summary.totalArrangedPendingKg || 0, 1)}</strong>{' '}
+                <span className="font-sans text-[10px] text-zinc-400">({t('carbon.fabricBalanceArranged')})</span>
               </span>
               <span>−</span>
               <span>
@@ -674,6 +681,7 @@ export function OverviewFabricDetailTable({
         });
         if (!items.length) return null;
         let wgtWorksheet = 0;
+        let arrangedPendingKg = 0;
         let neededFabricKg = 0;
         let samePoStockKg = 0;
         let crossPoStockKg = 0;
@@ -683,6 +691,7 @@ export function OverviewFabricDetailTable({
         let shortageAfterProductCodeKg = 0;
         for (const it of items) {
           wgtWorksheet += it.wgtWorksheet;
+          arrangedPendingKg += it.arrangedPendingKg || 0;
           neededFabricKg += it.neededFabricKg;
           samePoStockKg += it.samePoStockKg;
           crossPoStockKg += it.crossPoStockKg;
@@ -696,6 +705,7 @@ export function OverviewFabricDetailTable({
           items,
           productCodeCount: items.length,
           wgtWorksheet,
+          arrangedPendingKg,
           neededFabricKg,
           samePoStockKg,
           crossPoStockKg,
@@ -787,6 +797,7 @@ export function OverviewFabricDetailTable({
           customer: item.customer,
           wgtWorksheet: 0,
           wgtInboundWHSW: 0,
+          arrangedPendingKg: 0,
           inDyeWipKg: 0,
           neededFabricKg: 0,
           stockKg: 0,
@@ -798,6 +809,7 @@ export function OverviewFabricDetailTable({
       const b = map.get(item.customer);
       b.wgtWorksheet += item.wgtWorksheet;
       b.wgtInboundWHSW += item.wgtInboundWHSW;
+      b.arrangedPendingKg += item.arrangedPendingKg || 0;
       b.inDyeWipKg += item.inDyeWipKg;
       b.neededFabricKg += item.neededFabricKg;
       b.stockKg += item.stockKg;
@@ -841,6 +853,7 @@ export function OverviewFabricDetailTable({
         '# PO',
         'WgtWorksheet (kg)',
         `${t('carbon.cardInboundLabel')} (kg)`,
+        `${t('carbon.fabricArrangedCol')} (kg)`,
         `${t('carbon.fabricNeedCol')} (kg)`,
         `${t('carbon.fabricSamePoStockCol')} (kg)`,
         `${t('carbon.fabricCrossPoStockCol')} (kg)`,
@@ -855,6 +868,7 @@ export function OverviewFabricDetailTable({
         i.poCount,
         i.wgtWorksheet.toFixed(2),
         i.wgtInboundWHSW.toFixed(2),
+        (i.arrangedPendingKg || 0).toFixed(2),
         i.neededFabricKg.toFixed(2),
         i.samePoStockKg.toFixed(2),
         i.crossPoStockKg.toFixed(2),
@@ -904,6 +918,7 @@ export function OverviewFabricDetailTable({
         t('shippingDate'),
         'WgtWorksheet (kg)',
         `${t('carbon.cardInboundLabel')} (kg)`,
+        `${t('carbon.fabricArrangedCol')} (kg)`,
         `${t('carbon.fabricNeedCol')} (kg)`,
         'WgtInBound (kg)',
         t('carbon.fabricShortageCol'),
@@ -917,6 +932,7 @@ export function OverviewFabricDetailTable({
         i.earliestShip || '-',
         i.wgtWorksheet.toFixed(2),
         i.wgtInboundWHSW.toFixed(2),
+        (i.arrangedPendingKg || 0).toFixed(2),
         i.neededFabricKg.toFixed(2),
         i.stockKg.toFixed(2),
         i.shortageKg.toFixed(2),
@@ -931,6 +947,7 @@ export function OverviewFabricDetailTable({
         t('productName'),
         t('shippingDate'),
         'WgtWorksheet (kg)',
+        `${t('carbon.fabricArrangedCol')} (kg)`,
         `${t('carbon.fabricNeedCol')} (kg)`,
         t('rolls'),
         'WgtInBound (kg)',
@@ -944,6 +961,7 @@ export function OverviewFabricDetailTable({
         i.productName,
         i.earliestShip || '-',
         i.wgtWorksheet.toFixed(2),
+        (i.arrangedPendingKg || 0).toFixed(2),
         i.neededFabricKg.toFixed(2),
         i.stockRolls,
         i.stockKg.toFixed(2),
@@ -959,6 +977,7 @@ export function OverviewFabricDetailTable({
     const totals = filteredProductCodeItems.reduce(
       (acc, x) => {
         acc.wgtWorksheet += x.wgtWorksheet;
+        acc.arrangedPendingKg += x.arrangedPendingKg || 0;
         acc.neededFabricKg += x.neededFabricKg;
         acc.samePoStockKg += x.samePoStockKg;
         acc.crossPoStockKg += x.crossPoStockKg;
@@ -970,6 +989,7 @@ export function OverviewFabricDetailTable({
       },
       {
         wgtWorksheet: 0,
+        arrangedPendingKg: 0,
         neededFabricKg: 0,
         samePoStockKg: 0,
         crossPoStockKg: 0,
@@ -1093,6 +1113,7 @@ export function OverviewFabricDetailTable({
                   </th>
                   <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap"># Mã hàng</th>
                   <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">Worksheet</th>
+                  <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.fabricArrangedCol')}</th>
                   <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.fabricNeedCol')}</th>
                   <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.fabricSamePoStockCol')}</th>
                   <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.fabricCrossPoStockCol')}</th>
@@ -1129,6 +1150,9 @@ export function OverviewFabricDetailTable({
                         </td>
                         <td className="px-2 py-3 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
                           {formatNumber(b.wgtWorksheet, 1)}
+                        </td>
+                        <td className="px-2 py-3 text-right font-mono tabular-nums text-xs font-medium text-indigo-700 dark:text-indigo-400 whitespace-nowrap">
+                          {formatNumber(b.arrangedPendingKg || 0, 1)}
                         </td>
                         <td className="px-2 py-3 text-right font-mono tabular-nums text-xs font-medium text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
                           {formatNumber(b.neededFabricKg, 1)}
@@ -1197,6 +1221,9 @@ export function OverviewFabricDetailTable({
                             <td className="px-2 py-2 text-right font-mono tabular-nums text-[11px] text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
                               {formatNumber(item.wgtWorksheet, 1)}
                             </td>
+                            <td className="px-2 py-2 text-right font-mono tabular-nums text-[11px] text-indigo-700 dark:text-indigo-400 whitespace-nowrap">
+                              {formatNumber(item.arrangedPendingKg || 0, 1)}
+                            </td>
                             <td className="px-2 py-2 text-right font-mono tabular-nums text-[11px] text-zinc-800 dark:text-zinc-200 whitespace-nowrap">
                               {formatNumber(item.neededFabricKg, 1)}
                             </td>
@@ -1248,7 +1275,7 @@ export function OverviewFabricDetailTable({
                 })}
                 {filteredProductCodeCustomers.length === 0 && (
                   <tr>
-                    <td colSpan={9} className="py-8 text-center text-xs text-zinc-400">
+                    <td colSpan={10} className="py-8 text-center text-xs text-zinc-400">
                       {t('noData')}
                     </td>
                   </tr>
@@ -1264,6 +1291,9 @@ export function OverviewFabricDetailTable({
                   </td>
                   <td className="px-2 py-2.5 text-right font-mono tabular-nums text-zinc-800 dark:text-zinc-200 whitespace-nowrap">
                     {formatNumber(totals.wgtWorksheet, 1)}
+                  </td>
+                  <td className="px-2 py-2.5 text-right font-mono tabular-nums text-indigo-700 dark:text-indigo-400 whitespace-nowrap">
+                    {formatNumber(totals.arrangedPendingKg, 1)}
                   </td>
                   <td className="px-2 py-2.5 text-right font-mono tabular-nums text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
                     {formatNumber(totals.neededFabricKg, 1)}
@@ -1298,6 +1328,7 @@ export function OverviewFabricDetailTable({
                   <th className="py-2.5 pl-4 pr-2 font-medium whitespace-nowrap">ProductCode</th>
                   <th className="px-2 py-2.5 font-medium">{t('buyerName')}</th>
                   <th className="px-2 py-2.5 font-medium">{t('productName')}</th>
+                  <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.fabricArrangedCol')}</th>
                   <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.fabricNeedCol')}</th>
                   <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.fabricSamePoStockCol')}</th>
                   <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.fabricCrossPoStockCol')}</th>
@@ -1322,6 +1353,9 @@ export function OverviewFabricDetailTable({
                     </td>
                     <td className="px-2 py-2.5 max-w-[200px] truncate text-xs text-zinc-600 dark:text-zinc-400" title={item.productName}>
                       {item.productName}
+                    </td>
+                    <td className="px-2 py-2.5 text-right font-mono tabular-nums text-xs text-indigo-700 dark:text-indigo-400 whitespace-nowrap">
+                      {formatNumber(item.arrangedPendingKg || 0, 1)}
                     </td>
                     <td className="px-2 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-800 dark:text-zinc-200 whitespace-nowrap">
                       {formatNumber(item.neededFabricKg, 1)}
@@ -1374,6 +1408,9 @@ export function OverviewFabricDetailTable({
                 <tr className="border-t-2 border-zinc-200 bg-zinc-50/90 text-xs font-semibold dark:border-zinc-700 dark:bg-zinc-900/70">
                   <td colSpan={3} className="py-2.5 pl-4 pr-2 text-zinc-900 dark:text-zinc-100">
                     {t('carbon.totalRowLabel')} ({filteredProductCodeItems.length} ProductCode)
+                  </td>
+                  <td className="px-2 py-2.5 text-right font-mono tabular-nums text-indigo-700 dark:text-indigo-400 whitespace-nowrap">
+                    {formatNumber(totals.arrangedPendingKg, 1)}
                   </td>
                   <td className="px-2 py-2.5 text-right font-mono tabular-nums text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
                     {formatNumber(totals.neededFabricKg, 1)}
@@ -1722,13 +1759,14 @@ export function OverviewFabricDetailTable({
       (acc, x) => {
         acc.wgtWorksheet += x.wgtWorksheet;
         acc.wgtInboundWHSW += x.wgtInboundWHSW;
+        acc.arrangedPendingKg += x.arrangedPendingKg || 0;
         acc.inDyeWipKg += x.inDyeWipKg;
         acc.neededFabricKg += x.neededFabricKg;
         acc.stockKg += x.stockKg;
         acc.shortageKg += x.shortageKg;
         return acc;
       },
-      { wgtWorksheet: 0, wgtInboundWHSW: 0, inDyeWipKg: 0, neededFabricKg: 0, stockKg: 0, shortageKg: 0 }
+      { wgtWorksheet: 0, wgtInboundWHSW: 0, arrangedPendingKg: 0, inDyeWipKg: 0, neededFabricKg: 0, stockKg: 0, shortageKg: 0 }
     );
     const totalCov = totals.neededFabricKg > 0 ? Math.min(100, (totals.stockKg / totals.neededFabricKg) * 100) : 100;
 
@@ -1842,6 +1880,7 @@ export function OverviewFabricDetailTable({
                   <th className="px-2 py-2.5 font-medium whitespace-nowrap">{t('earliestShipCol')}</th>
                   <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">Worksheet</th>
                   <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.cardInboundLabel')}</th>
+                  <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.fabricArrangedCol')}</th>
                   <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.fabricNeedCol')}</th>
                   <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.fabricStockCol')}</th>
                   <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.fabricShortageCol')}</th>
@@ -1882,6 +1921,9 @@ export function OverviewFabricDetailTable({
                         </td>
                         <td className="px-2 py-3 text-right font-mono tabular-nums text-xs text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
                           {formatNumber(b.wgtInboundWHSW, 1)}
+                        </td>
+                        <td className="px-2 py-3 text-right font-mono tabular-nums text-xs font-medium text-indigo-700 dark:text-indigo-400 whitespace-nowrap">
+                          {formatNumber(b.arrangedPendingKg || 0, 1)}
                         </td>
                         <td className="px-2 py-3 text-right font-mono tabular-nums text-xs font-medium text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
                           {formatNumber(b.neededFabricKg, 1)}
@@ -1928,6 +1970,9 @@ export function OverviewFabricDetailTable({
                             <td className="px-2 py-2 text-right font-mono tabular-nums text-[11px] text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
                               {formatNumber(item.wgtInboundWHSW, 1)}
                             </td>
+                            <td className="px-2 py-2 text-right font-mono tabular-nums text-[11px] text-indigo-700 dark:text-indigo-400 whitespace-nowrap">
+                              {formatNumber(item.arrangedPendingKg || 0, 1)}
+                            </td>
                             <td className="px-2 py-2 text-right font-mono tabular-nums text-[11px] text-zinc-800 dark:text-zinc-200 whitespace-nowrap">
                               {formatNumber(item.neededFabricKg, 1)}
                             </td>
@@ -1947,7 +1992,7 @@ export function OverviewFabricDetailTable({
                 })}
                 {filteredShortageBuyers.length === 0 && (
                   <tr>
-                    <td colSpan={9} className="py-8 text-center text-xs text-zinc-400">
+                    <td colSpan={10} className="py-8 text-center text-xs text-zinc-400">
                       {t('noData')}
                     </td>
                   </tr>
@@ -1967,6 +2012,9 @@ export function OverviewFabricDetailTable({
                   </td>
                   <td className="px-2 py-2.5 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
                     {formatNumber(totals.wgtInboundWHSW, 1)}
+                  </td>
+                  <td className="px-2 py-2.5 text-right font-mono tabular-nums text-indigo-700 dark:text-indigo-400 whitespace-nowrap">
+                    {formatNumber(totals.arrangedPendingKg, 1)}
                   </td>
                   <td className="px-2 py-2.5 text-right font-mono tabular-nums text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
                     {formatNumber(totals.neededFabricKg, 1)}
@@ -1992,6 +2040,7 @@ export function OverviewFabricDetailTable({
                   <th className="px-2 py-2.5 font-medium">{t('buyerName')}</th>
                   <th className="px-2 py-2.5 font-medium">{t('productName')}</th>
                   <th className="px-2 py-2.5 font-medium whitespace-nowrap">{t('shippingDate')}</th>
+                  <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.fabricArrangedCol')}</th>
                   <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.fabricNeedCol')}</th>
                   <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.fabricStockCol')}</th>
                   <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.fabricShortageCol')}</th>
@@ -2016,6 +2065,9 @@ export function OverviewFabricDetailTable({
                     <td className="px-2 py-2.5 font-mono text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
                       {item.earliestShip || '-'}
                     </td>
+                    <td className="px-2 py-2.5 text-right font-mono tabular-nums text-xs text-indigo-700 dark:text-indigo-400 whitespace-nowrap">
+                      {formatNumber(item.arrangedPendingKg || 0, 1)}
+                    </td>
                     <td className="px-2 py-2.5 text-right font-mono tabular-nums text-xs font-medium text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
                       {formatNumber(item.neededFabricKg, 1)}
                     </td>
@@ -2035,6 +2087,9 @@ export function OverviewFabricDetailTable({
                 <tr className="border-t-2 border-zinc-200 bg-zinc-50/90 text-xs font-semibold dark:border-zinc-700 dark:bg-zinc-900/70">
                   <td colSpan={5} className="py-2.5 pl-4 pr-2 text-zinc-900 dark:text-zinc-100">
                     {t('carbon.totalRowLabel')} ({filteredShortageOrders.length} PO)
+                  </td>
+                  <td className="px-2 py-2.5 text-right font-mono tabular-nums text-indigo-700 dark:text-indigo-400 whitespace-nowrap">
+                    {formatNumber(totals.arrangedPendingKg, 1)}
                   </td>
                   <td className="px-2 py-2.5 text-right font-mono tabular-nums text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
                     {formatNumber(totals.neededFabricKg, 1)}
@@ -2061,6 +2116,7 @@ export function OverviewFabricDetailTable({
   const matchedTotalRolls = filteredMatchedItems.reduce((a, x) => a + x.stockRolls, 0);
   const matchedTotalStock = filteredMatchedItems.reduce((a, x) => a + x.stockKg, 0);
   const matchedTotalOrder = filteredMatchedItems.reduce((a, x) => a + x.wgtWorksheet, 0);
+  const matchedTotalArranged = filteredMatchedItems.reduce((a, x) => a + (x.arrangedPendingKg || 0), 0);
 
   return (
     <div className="rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141416] overflow-hidden">
@@ -2133,6 +2189,7 @@ export function OverviewFabricDetailTable({
               <th className="px-2 py-2.5 font-medium">{t('productName')}</th>
               <th className="px-2 py-2.5 font-medium whitespace-nowrap">{t('shippingDate')}</th>
               <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">Worksheet</th>
+              <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.fabricArrangedCol')}</th>
               <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('rolls')}</th>
               <th className="px-2 py-2.5 text-right font-medium whitespace-nowrap">{t('carbon.fabricStockCol')}</th>
               <th className="py-2.5 pl-2 pr-4 text-right font-medium whitespace-nowrap">{t('status')}</th>
@@ -2158,6 +2215,9 @@ export function OverviewFabricDetailTable({
                 </td>
                 <td className="px-2 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-700 dark:text-zinc-300 whitespace-nowrap">
                   {formatNumber(item.wgtWorksheet, 1)}
+                </td>
+                <td className="px-2 py-2.5 text-right font-mono tabular-nums text-xs text-indigo-700 dark:text-indigo-400 whitespace-nowrap">
+                  {formatNumber(item.arrangedPendingKg || 0, 1)}
                 </td>
                 <td className="px-2 py-2.5 text-right font-mono tabular-nums text-xs text-zinc-600 dark:text-zinc-400">
                   {formatNumber(item.stockRolls)}
@@ -2196,6 +2256,9 @@ export function OverviewFabricDetailTable({
               </td>
               <td className="px-2 py-2.5 text-right font-mono tabular-nums text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
                 {formatNumber(matchedTotalOrder, 1)}
+              </td>
+              <td className="px-2 py-2.5 text-right font-mono tabular-nums text-indigo-700 dark:text-indigo-400 whitespace-nowrap">
+                {formatNumber(matchedTotalArranged, 1)}
               </td>
               <td className="px-2 py-2.5 text-right font-mono tabular-nums text-zinc-800 dark:text-zinc-200">
                 {formatNumber(matchedTotalRolls)}

@@ -736,6 +736,32 @@ export function normalizeFabricStockRows(rawRows) {
   });
 }
 
+// Compute physically-exact grey fabric metrics for a single order row:
+// - committedKg: total fabric already issued/processed past Grey Fabric WH (WgtArrange / WgtProduct / WgtFinishCard / WgtInboundWHSW)
+// - arrangedPendingKg: fabric already issued out of Grey Fabric WH (WgtArrange) & in dyeing WIP, NOT yet delivered to sewing
+// - neededFabricKg: exact grey fabric STILL needed from Grey Fabric WH (PFP21430)
+// Exact row identity: min(wgtWorksheet, wgtInboundWHSW) + arrangedPendingKg + neededFabricKg === wgtWorksheet
+export function getOrderFabricMetrics(r) {
+  const wgtWorksheet = Math.max(0, Number(r?.wgtWorksheet) || 0);
+  const wgtArrange = Math.max(0, Number(r?.wgtArrange) || 0);
+  const wgtProduct = Math.max(0, Number(r?.wgtProduct) || 0);
+  const wgtFinishCard = Math.max(0, Number(r?.wgtFinishCard) || 0);
+  const wgtInboundWHSW = Math.max(0, Number(r?.wgtInboundWHSW) || 0);
+
+  const deliveredCappedKg = Math.min(wgtWorksheet, wgtInboundWHSW);
+  const committedKg = Math.max(wgtArrange, wgtProduct, wgtFinishCard, wgtInboundWHSW);
+  const arrangedPendingKg = Math.max(0, Math.min(wgtWorksheet, committedKg) - deliveredCappedKg);
+  const neededFabricKg = Math.max(0, wgtWorksheet - deliveredCappedKg - arrangedPendingKg);
+  const inDyeWipKg = Math.max(0, Math.min(wgtWorksheet, wgtProduct) - deliveredCappedKg);
+
+  return {
+    committedKg,
+    arrangedPendingKg,
+    neededFabricKg,
+    inDyeWipKg,
+  };
+}
+
 // Reconcile Grey Fabric WH inventory (PFP21430) against active Dyeing Order Plan (dye-product-plan-state)
 export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
   // 1. Aggregate active orders by POCODE AND by ProductCode (same ProductCode can be dyed across different POs)
@@ -751,10 +777,9 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
     if (po) activePoSet.add(po);
     if (prodCode) activeProductCodeSet.add(prodCode);
 
-    // Remaining order balance = max(0, WgtWorksheet - WgtInboundWHSW)
-    // so that: Total Orders - Delivered to Sewing - Matched Stock - Fabric Shortage ≈ 0
-    const rowRemainingToSew = Math.max(0, r.wgtWorksheet - r.wgtInboundWHSW);
-    const rowInDyeWip = Math.max(0, Math.min(r.wgtWorksheet, r.wgtProduct) - r.wgtInboundWHSW);
+    // Deduct both Delivered to Sewing (WgtInboundWHSW) AND Already Prepared / Issued from WH (WgtArrange)
+    // so that: Total Orders - Delivered to Sewing - Prepared (WgtArrange) - Applied Stock - Shortage ≈ 0
+    const { arrangedPendingKg, neededFabricKg, inDyeWipKg } = getOrderFabricMetrics(r);
     const ship = r.orderShippingDate?.ymd;
 
     if (!orderByPo.has(key)) {
@@ -774,6 +799,7 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
         wgtProduct: 0,
         wgtFinishCard: 0,
         wgtInboundWHSW: 0,
+        arrangedPendingKg: 0,
         inDyeWipKg: 0,
         neededFabricKg: 0,
         earliestShip: null,
@@ -789,8 +815,9 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
     g.wgtProduct += r.wgtProduct;
     g.wgtFinishCard += r.wgtFinishCard;
     g.wgtInboundWHSW += r.wgtInboundWHSW;
-    g.inDyeWipKg += rowInDyeWip;
-    g.neededFabricKg += rowRemainingToSew;
+    g.arrangedPendingKg += arrangedPendingKg;
+    g.inDyeWipKg += inDyeWipKg;
+    g.neededFabricKg += neededFabricKg;
     if (ship && (!g.earliestShip || ship < g.earliestShip)) {
       g.earliestShip = ship;
     }
@@ -809,8 +836,10 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
         orderCount: 0,
         poSet: new Set(),
         wgtWorksheet: 0,
+        wgtArrange: 0,
         wgtProduct: 0,
         wgtInboundWHSW: 0,
+        arrangedPendingKg: 0,
         inDyeWipKg: 0,
         neededFabricKg: 0,
         earliestShip: null,
@@ -821,10 +850,12 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
     pg.orderCount++;
     if (po) pg.poSet.add(po);
     pg.wgtWorksheet += r.wgtWorksheet;
+    pg.wgtArrange += r.wgtArrange;
     pg.wgtProduct += r.wgtProduct;
     pg.wgtInboundWHSW += r.wgtInboundWHSW;
-    pg.inDyeWipKg += rowInDyeWip;
-    pg.neededFabricKg += rowRemainingToSew;
+    pg.arrangedPendingKg += arrangedPendingKg;
+    pg.inDyeWipKg += inDyeWipKg;
+    pg.neededFabricKg += neededFabricKg;
     if (ship && (!pg.earliestShip || ship < pg.earliestShip)) {
       pg.earliestShip = ship;
     }
@@ -835,8 +866,10 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
         orderCount: 0,
         poSet: new Set(),
         wgtWorksheet: 0,
+        wgtArrange: 0,
         wgtProduct: 0,
         wgtInboundWHSW: 0,
+        arrangedPendingKg: 0,
         inDyeWipKg: 0,
         neededFabricKg: 0,
         earliestShip: null,
@@ -846,10 +879,12 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
     pc.orderCount++;
     if (po) pc.poSet.add(po);
     pc.wgtWorksheet += r.wgtWorksheet;
+    pc.wgtArrange += r.wgtArrange;
     pc.wgtProduct += r.wgtProduct;
     pc.wgtInboundWHSW += r.wgtInboundWHSW;
-    pc.inDyeWipKg += rowInDyeWip;
-    pc.neededFabricKg += rowRemainingToSew;
+    pc.arrangedPendingKg += arrangedPendingKg;
+    pc.inDyeWipKg += inDyeWipKg;
+    pc.neededFabricKg += neededFabricKg;
     if (ship && (!pc.earliestShip || ship < pc.earliestShip)) {
       pc.earliestShip = ship;
     }
@@ -1055,7 +1090,7 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
       if (!matchesProductGroup(g.productName, pool.pgNorm)) continue;
       matchedFabricGroupKeysPo.add(pool.poolKey);
       const ownStock = g.poCode ? (matchedStockByPo.get(g.poCode)?.wgtInBound || 0) : 0;
-      const remNeed = Math.max(0, Math.max(0, g.wgtWorksheet - g.wgtInboundWHSW) - ownStock);
+      const remNeed = Math.max(0, g.neededFabricKg - ownStock);
       if (remNeed > 0.5) {
         poTargets.push({ key: g.key, earliestShip: g.earliestShip, remNeed });
       }
@@ -1087,7 +1122,7 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
       matchedFabricGroupKeysProd.add(pool.poolKey);
       const sp = pg.productCode ? stockByProductCode.get(pg.productCode) : null;
       const ownProdStock = sp ? sp.totalStockKg : 0;
-      const remNeed = Math.max(0, Math.max(0, pg.wgtWorksheet - pg.wgtInboundWHSW) - ownProdStock);
+      const remNeed = Math.max(0, pg.neededFabricKg - ownProdStock);
       if (remNeed > 0.5) {
         prodTargets.push({ key: prodKey, earliestShip: pg.earliestShip, remNeed });
       }
@@ -1332,7 +1367,10 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
 
   let totalOrderKg = 0;
   let totalDeliveredSewingKg = 0;
+  let totalWgtArrangeKg = 0;
+  let totalArrangedPendingKg = 0;
   let totalInDyeWipKg = 0;
+  let totalNeededFabricKg = 0;
   let appliedMatchedStockKg = 0;
   let surplusOnPoKg = 0;
   let shortageTotalKg = 0;
@@ -1346,7 +1384,10 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
   for (const g of orderByPo.values()) {
     totalOrderKg += g.wgtWorksheet;
     totalDeliveredSewingKg += g.wgtInboundWHSW;
+    totalWgtArrangeKg += g.wgtArrange;
+    totalArrangedPendingKg += g.arrangedPendingKg;
     totalInDyeWipKg += g.inDyeWipKg;
+    totalNeededFabricKg += g.neededFabricKg;
 
     const stock = g.poCode ? matchedStockByPo.get(g.poCode) : null;
     const directPoStockKg = stock ? stock.wgtInBound : 0;
@@ -1357,7 +1398,7 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
 
     const stockKg = directPoStockKg + fabricPoolKg;
     const stockRolls = directPoRolls + fabricPoolRolls;
-    const neededKg = Math.max(0, g.wgtWorksheet - g.wgtInboundWHSW);
+    const neededKg = g.neededFabricKg;
     const shortageKg = Math.max(0, neededKg - stockKg);
     appliedMatchedStockKg += Math.min(neededKg, stockKg);
     surplusOnPoKg += Math.max(0, stockKg - neededKg);
@@ -1376,8 +1417,10 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
         earliestShip: g.earliestShip,
         orderCount: g.orderCount,
         wgtWorksheet: g.wgtWorksheet,
+        wgtArrange: g.wgtArrange,
         wgtProduct: g.wgtProduct,
         wgtInboundWHSW: g.wgtInboundWHSW,
+        arrangedPendingKg: g.arrangedPendingKg,
         inDyeWipKg: g.inDyeWipKg,
         neededFabricKg: neededKg,
         directPoStockKg,
@@ -1421,8 +1464,10 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
         minDaysToShip: g.minDaysToShip,
         orderCount: g.orderCount,
         wgtWorksheet: g.wgtWorksheet,
+        wgtArrange: g.wgtArrange,
         wgtProduct: g.wgtProduct,
         wgtInboundWHSW: g.wgtInboundWHSW,
+        arrangedPendingKg: g.arrangedPendingKg,
         inDyeWipKg: g.inDyeWipKg,
         neededFabricKg: neededKg,
         directPoStockKg,
@@ -1443,8 +1488,10 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
           partialCount: 0,
           zeroCount: 0,
           wgtWorksheet: 0,
+          wgtArrange: 0,
           wgtProduct: 0,
           wgtInboundWHSW: 0,
+          arrangedPendingKg: 0,
           inDyeWipKg: 0,
           neededFabricKg: 0,
           fabricPoolKg: 0,
@@ -1460,8 +1507,10 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
       if (shortageType === 'partial') sb.partialCount++;
       else sb.zeroCount++;
       sb.wgtWorksheet += g.wgtWorksheet;
+      sb.wgtArrange += g.wgtArrange;
       sb.wgtProduct += g.wgtProduct;
       sb.wgtInboundWHSW += g.wgtInboundWHSW;
+      sb.arrangedPendingKg += g.arrangedPendingKg;
       sb.inDyeWipKg += g.inDyeWipKg;
       sb.neededFabricKg += neededKg;
       sb.fabricPoolKg += fabricPoolKg;
@@ -1510,7 +1559,7 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
     const totalProdStockKg = samePoStockKg + crossPoStockKg + fabricPoolKg;
     const totalProdRolls = samePoRolls + crossPoRolls + fabricPoolRolls;
 
-    const neededKg = Math.max(0, pg.wgtWorksheet - pg.wgtInboundWHSW);
+    const neededKg = pg.neededFabricKg;
     const shortageByPoKg = Math.max(0, neededKg - samePoStockKg);
     const shortageAfterProductCodeKg = Math.max(0, neededKg - totalProdStockKg);
     const surplusAfterProductCodeKg = Math.max(0, totalProdStockKg - neededKg);
@@ -1534,15 +1583,17 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
     const custList = Array.from(pg.customerMap.values())
       .map((c) => {
         const custSamePoKg = sp?.samePoByCustomer.get(c.customer) || 0;
-        const custNeedKg = Math.max(0, c.wgtWorksheet - c.wgtInboundWHSW);
+        const custNeedKg = c.neededFabricKg;
         const custRemNeed = Math.max(0, custNeedKg - custSamePoKg);
         return {
           customer: c.customer,
           orderCount: c.orderCount,
           poCount: c.poSet.size,
           wgtWorksheet: c.wgtWorksheet,
+          wgtArrange: c.wgtArrange,
           wgtProduct: c.wgtProduct,
           wgtInboundWHSW: c.wgtInboundWHSW,
+          arrangedPendingKg: c.arrangedPendingKg,
           inDyeWipKg: c.inDyeWipKg,
           neededFabricKg: custNeedKg,
           samePoStockKg: custSamePoKg,
@@ -1568,8 +1619,10 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
       orderCount: pg.orderCount,
       earliestShip: pg.earliestShip,
       wgtWorksheet: pg.wgtWorksheet,
+      wgtArrange: pg.wgtArrange,
       wgtProduct: pg.wgtProduct,
       wgtInboundWHSW: pg.wgtInboundWHSW,
+      arrangedPendingKg: pg.arrangedPendingKg,
       inDyeWipKg: pg.inDyeWipKg,
       neededFabricKg: neededKg,
       samePoStockKg,
@@ -1615,8 +1668,10 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
           productCodeCount: 0,
           poCount: 0,
           wgtWorksheet: 0,
+          wgtArrange: 0,
           wgtProduct: 0,
           wgtInboundWHSW: 0,
+          arrangedPendingKg: 0,
           inDyeWipKg: 0,
           neededFabricKg: 0,
           samePoStockKg: 0,
@@ -1633,8 +1688,10 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
       cb.productCodeCount++;
       cb.poCount += c.poCount;
       cb.wgtWorksheet += c.wgtWorksheet;
+      cb.wgtArrange += c.wgtArrange;
       cb.wgtProduct += c.wgtProduct;
       cb.wgtInboundWHSW += c.wgtInboundWHSW;
+      cb.arrangedPendingKg += c.arrangedPendingKg;
       cb.inDyeWipKg += c.inDyeWipKg;
       cb.neededFabricKg += c.neededFabricKg;
       cb.samePoStockKg += c.samePoStockKg;
@@ -1653,8 +1710,10 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
         poCount: c.poCount,
         earliestShip: c.earliestShip,
         wgtWorksheet: c.wgtWorksheet,
+        wgtArrange: c.wgtArrange,
         wgtProduct: c.wgtProduct,
         wgtInboundWHSW: c.wgtInboundWHSW,
+        arrangedPendingKg: c.arrangedPendingKg,
         inDyeWipKg: c.inDyeWipKg,
         neededFabricKg: c.neededFabricKg,
         samePoStockKg: c.samePoStockKg,
@@ -1691,11 +1750,19 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
   const productCodeUsableTotalRolls = samePoMatchedRolls + crossPoReusableRolls + fabricAllocProdRolls;
 
   const balanceDeltaPoKg =
-    totalOrderKg - totalDeliveredSewingKg - matchedStockKg - shortageTotalKg;
+    totalOrderKg -
+    totalDeliveredSewingKg -
+    totalArrangedPendingKg -
+    appliedMatchedStockKg -
+    shortageTotalKg;
   const balanceDeltaPoPct = totalOrderKg > 0 ? (balanceDeltaPoKg / totalOrderKg) * 100 : 0;
 
   const balanceDeltaProductCodeKg =
-    totalOrderKg - totalDeliveredSewingKg - appliedProductCodeStockKg - realShortageTotalKg;
+    totalOrderKg -
+    totalDeliveredSewingKg -
+    totalArrangedPendingKg -
+    appliedProductCodeStockKg -
+    realShortageTotalKg;
   const balanceDeltaProductCodePct =
     totalOrderKg > 0 ? (balanceDeltaProductCodeKg / totalOrderKg) * 100 : 0;
 
@@ -1752,6 +1819,14 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
       targetMap.set(rowList[0].id, (targetMap.get(rowList[0].id) || 0) + totalKg);
       return;
     }
+    const needWeights = rowList.map((r) => getOrderFabricMetrics(r).neededFabricKg);
+    const sumNeed = needWeights.reduce((a, b) => a + b, 0);
+    if (sumNeed > 0) {
+      rowList.forEach((r, i) => {
+        targetMap.set(r.id, (targetMap.get(r.id) || 0) + totalKg * (needWeights[i] / sumNeed));
+      });
+      return;
+    }
     const remWeights = rowList.map((r) => Math.max(0, r.wgtWorksheet - r.wgtInboundWHSW));
     const sumRem = remWeights.reduce((a, b) => a + b, 0);
     if (sumRem > 0) {
@@ -1786,6 +1861,9 @@ export function computeFabricInventoryReconciliation(orderRows, fabricRows) {
       totalOrderKg,
       totalDeliveredSewingKg,
       totalRemainingOrderKg: Math.max(0, totalOrderKg - totalDeliveredSewingKg),
+      totalWgtArrangeKg,
+      totalArrangedPendingKg,
+      totalNeededFabricKg,
       totalInDyeWipKg,
       totalStockKg,
       totalStockRolls,

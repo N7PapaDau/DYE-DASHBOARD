@@ -10,7 +10,7 @@ import {
   Legend,
 } from 'recharts';
 import { Hourglass, AlertTriangle, PackageX, ArrowRight } from 'lucide-react';
-import { formatNumber } from '../utils/dataParser';
+import { formatNumber, getOrderFabricMetrics } from '../utils/dataParser';
 
 export default function OverviewPendingAndOverdueCarbon({
   rows,
@@ -127,11 +127,8 @@ export default function OverviewPendingAndOverdueCarbon({
       const kg = r.remainingKg;
 
       const rowStockKg = stockByOrderId?.get(r.id) || 0;
-      const rowInDyeKg = Math.max(
-        0,
-        Math.min(r.wgtWorksheet, Math.max(r.wgtArrange, r.wgtProduct)) - r.wgtInboundWHSW
-      );
-      const rowWaitFabKg = Math.min(kg, Math.max(0, kg - rowInDyeKg - rowStockKg));
+      const { neededFabricKg } = getOrderFabricMetrics(r);
+      const rowWaitFabKg = Math.min(kg, Math.max(0, neededFabricKg - rowStockKg));
       const isWaitFab = rowWaitFabKg > 1;
 
       if (isOverdue) {

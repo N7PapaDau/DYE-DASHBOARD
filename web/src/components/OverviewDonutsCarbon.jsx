@@ -10,6 +10,7 @@ const COLOR_SWATCH = {
   WHITE: '#0284c7',
   'MC.WHITE': '#06b6d4',
   IVORY: '#d97706',
+  ARRANGED: '#6366f1',
   FABRIC_STOCK: '#2563eb',
   OTHER_COLOR: '#d4d4d8',
   REMAINING: '#e4e4e7',
@@ -33,14 +34,19 @@ export default function OverviewDonutsCarbon({
     let otherTypeStock = 0;
 
     const shades = {
-      WHITE: { count: 0, orderKg: 0, dyedKg: 0, inboundKg: 0, stockKg: 0 },
-      'MC.WHITE': { count: 0, orderKg: 0, dyedKg: 0, inboundKg: 0, stockKg: 0 },
-      IVORY: { count: 0, orderKg: 0, dyedKg: 0, inboundKg: 0, stockKg: 0 },
-      OTHER: { count: 0, orderKg: 0, dyedKg: 0, inboundKg: 0, stockKg: 0 },
+      WHITE: { count: 0, orderKg: 0, dyedKg: 0, arrangedNotDyedKg: 0, inboundKg: 0, stockKg: 0 },
+      'MC.WHITE': { count: 0, orderKg: 0, dyedKg: 0, arrangedNotDyedKg: 0, inboundKg: 0, stockKg: 0 },
+      IVORY: { count: 0, orderKg: 0, dyedKg: 0, arrangedNotDyedKg: 0, inboundKg: 0, stockKg: 0 },
+      OTHER: { count: 0, orderKg: 0, dyedKg: 0, arrangedNotDyedKg: 0, inboundKg: 0, stockKg: 0 },
     };
 
     for (const r of rows) {
       const rowStock = stockByOrderId?.get(r.id) || 0;
+      const rowArrangedNotDyed = Math.max(
+        0,
+        Math.min(r.wgtWorksheet, Math.max(r.wgtArrange, r.wgtProduct)) -
+          Math.min(r.wgtWorksheet, r.wgtProduct)
+      );
       totalWgt += r.wgtWorksheet;
       totalStock += rowStock;
 
@@ -59,6 +65,7 @@ export default function OverviewDonutsCarbon({
       shades[grp].count++;
       shades[grp].orderKg += r.wgtWorksheet;
       shades[grp].dyedKg += r.wgtProduct;
+      shades[grp].arrangedNotDyedKg += rowArrangedNotDyed;
       shades[grp].inboundKg += r.wgtInboundWHSW;
       shades[grp].stockKg += rowStock;
     }
@@ -69,12 +76,15 @@ export default function OverviewDonutsCarbon({
 
     const whiteOrderTotal = shades.WHITE.orderKg + shades['MC.WHITE'].orderKg + shades.IVORY.orderKg;
     const whiteDyedTotal = shades.WHITE.dyedKg + shades['MC.WHITE'].dyedKg + shades.IVORY.dyedKg;
+    const whiteArrangedNotDyedTotal =
+      shades.WHITE.arrangedNotDyedKg + shades['MC.WHITE'].arrangedNotDyedKg + shades.IVORY.arrangedNotDyedKg;
     const whiteStockTotal = shades.WHITE.stockKg + shades['MC.WHITE'].stockKg + shades.IVORY.stockKg;
     const whiteCountTotal = shades.WHITE.count + shades['MC.WHITE'].count + shades.IVORY.count;
     const whiteSharePct = totalWgt > 0 ? (whiteOrderTotal / totalWgt) * 100 : 0;
     const whiteDyedPct = whiteOrderTotal > 0 ? (whiteDyedTotal / whiteOrderTotal) * 100 : 0;
-    const whiteStockApplied = Math.min(Math.max(0, whiteOrderTotal - whiteDyedTotal), whiteStockTotal);
-    const whiteShortageKg = Math.max(0, whiteOrderTotal - whiteDyedTotal - whiteStockApplied);
+    const whiteRemainingAfterArrange = Math.max(0, whiteOrderTotal - whiteDyedTotal - whiteArrangedNotDyedTotal);
+    const whiteStockApplied = Math.min(whiteRemainingAfterArrange, whiteStockTotal);
+    const whiteShortageKg = Math.max(0, whiteRemainingAfterArrange - whiteStockApplied);
 
     const pdYdSlices = [
       { name: 'PD', value: Math.round(pdWgt), pct: pdPct, color: COLOR_SWATCH.PD },
@@ -91,11 +101,14 @@ export default function OverviewDonutsCarbon({
       { name: t('carbon.otherColorsLabel'), value: Math.round(shades.OTHER.orderKg), color: COLOR_SWATCH.OTHER_COLOR },
     ].filter((s) => s.value > 0);
 
-    // 3-State Donut for White Group: Dyed (shade colors) + Fabric WH Stock (royal blue) + Remaining Shortage (zinc)
+    // 4-State Donut for White Group: Dyed (shade colors) + Prepared WgtArrange (indigo) + Fabric WH Stock (royal blue) + Remaining Shortage (zinc)
     const whiteDyedSlices = [
       { name: `WHITE (${t('carbon.dyedDoneLabel')})`, value: Math.round(shades.WHITE.dyedKg), color: COLOR_SWATCH.WHITE },
       { name: `MC.WHITE (${t('carbon.dyedDoneLabel')})`, value: Math.round(shades['MC.WHITE'].dyedKg), color: COLOR_SWATCH['MC.WHITE'] },
       { name: `IVORY (${t('carbon.dyedDoneLabel')})`, value: Math.round(shades.IVORY.dyedKg), color: COLOR_SWATCH.IVORY },
+      ...(whiteArrangedNotDyedTotal > 0
+        ? [{ name: t('carbon.fabricBalanceArranged'), value: Math.round(whiteArrangedNotDyedTotal), color: COLOR_SWATCH.ARRANGED }]
+        : []),
       ...(whiteStockApplied > 0
         ? [{ name: t('carbon.fabricInStockLabel'), value: Math.round(whiteStockApplied), color: COLOR_SWATCH.FABRIC_STOCK }]
         : []),

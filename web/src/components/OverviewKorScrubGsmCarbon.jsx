@@ -14,7 +14,7 @@ import {
   Legend,
 } from 'recharts';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import { GSM_BUCKETS, formatNumber } from '../utils/dataParser';
+import { GSM_BUCKETS, formatNumber, getOrderFabricMetrics } from '../utils/dataParser';
 
 export default function OverviewKorScrubGsmCarbon({
   rows,
@@ -28,25 +28,33 @@ export default function OverviewKorScrubGsmCarbon({
 }) {
   const data = useMemo(() => {
     let totalWgt = 0;
-    const kor = { count: 0, orderKg: 0, deliveredKg: 0, stockKg: 0 };
-    const scrub = { count: 0, orderKg: 0, deliveredKg: 0, stockKg: 0 };
+    const kor = { count: 0, orderKg: 0, deliveredKg: 0, arrangedPendingKg: 0, neededFabricKg: 0, stockKg: 0 };
+    const scrub = { count: 0, orderKg: 0, deliveredKg: 0, arrangedPendingKg: 0, neededFabricKg: 0, stockKg: 0 };
     const gsmMap = new Map(
-      GSM_BUCKETS.map((b) => [b.key, { ...b, count: 0, orderKg: 0, deliveredKg: 0, stockKg: 0 }])
+      GSM_BUCKETS.map((b) => [
+        b.key,
+        { ...b, count: 0, orderKg: 0, deliveredKg: 0, arrangedPendingKg: 0, neededFabricKg: 0, stockKg: 0 },
+      ])
     );
 
     for (const r of rows) {
       const rowStock = stockByOrderId?.get(r.id) || 0;
+      const { arrangedPendingKg, neededFabricKg } = getOrderFabricMetrics(r);
       totalWgt += r.wgtWorksheet;
 
       if (r.korScrubGroup === 'KOR') {
         kor.count++;
         kor.orderKg += r.wgtWorksheet;
         kor.deliveredKg += r.wgtInboundWHSW;
+        kor.arrangedPendingKg += arrangedPendingKg;
+        kor.neededFabricKg += neededFabricKg;
         kor.stockKg += rowStock;
       } else if (r.korScrubGroup === 'SCRUB') {
         scrub.count++;
         scrub.orderKg += r.wgtWorksheet;
         scrub.deliveredKg += r.wgtInboundWHSW;
+        scrub.arrangedPendingKg += arrangedPendingKg;
+        scrub.neededFabricKg += neededFabricKg;
         scrub.stockKg += rowStock;
       }
 
@@ -55,18 +63,21 @@ export default function OverviewKorScrubGsmCarbon({
         bucket.count++;
         bucket.orderKg += r.wgtWorksheet;
         bucket.deliveredKg += r.wgtInboundWHSW;
+        bucket.arrangedPendingKg += arrangedPendingKg;
+        bucket.neededFabricKg += neededFabricKg;
         bucket.stockKg += rowStock;
       }
     }
 
     const finalize = (obj) => {
       const remainingKg = Math.max(0, obj.orderKg - obj.deliveredKg);
-      const stockAppliedKg = Math.min(remainingKg, obj.stockKg);
-      const shortageKg = Math.max(0, remainingKg - obj.stockKg);
+      const stockAppliedKg = Math.min(obj.neededFabricKg, obj.stockKg);
+      const shortageKg = Math.max(0, obj.neededFabricKg - obj.stockKg);
       const pctDone = obj.orderKg > 0 ? (obj.deliveredKg / obj.orderKg) * 100 : 0;
+      const pctArranged = obj.orderKg > 0 ? (obj.arrangedPendingKg / obj.orderKg) * 100 : 0;
       const pctStock = obj.orderKg > 0 ? (obj.stockKg / obj.orderKg) * 100 : 0;
       const sharePct = totalWgt > 0 ? (obj.orderKg / totalWgt) * 100 : 0;
-      return { ...obj, remainingKg, stockAppliedKg, shortageKg, pctDone, pctStock, sharePct };
+      return { ...obj, remainingKg, stockAppliedKg, shortageKg, pctDone, pctArranged, pctStock, sharePct };
     };
 
     const gsmRows = GSM_BUCKETS.map((b) => finalize(gsmMap.get(b.key)));
@@ -92,9 +103,11 @@ export default function OverviewKorScrubGsmCarbon({
     key: g.key,
     orderKg: Math.round(g.orderKg),
     deliveredKg: Math.round(g.deliveredKg),
+    arrangedPendingKg: Math.round(g.arrangedPendingKg),
     stockKg: Math.round(g.stockKg),
     shortageKg: Math.round(g.shortageKg),
     pctDone: g.pctDone,
+    pctArranged: g.pctArranged,
     pctStock: g.pctStock,
     sharePct: g.sharePct,
   }));
@@ -217,6 +230,15 @@ export default function OverviewKorScrubGsmCarbon({
                         </div>
                         <div className="flex items-center justify-between gap-4">
                           <span className="inline-flex items-center gap-1.5 font-sans text-zinc-600 dark:text-zinc-300">
+                            <span className="h-2 w-2 rounded-sm bg-indigo-500" />
+                            {t('carbon.fabricBalanceArranged')}
+                          </span>
+                          <strong className="text-indigo-700 dark:text-indigo-400">
+                            {formatNumber(p.arrangedPendingKg, 0)} kg ({p.pctArranged.toFixed(1)}%)
+                          </strong>
+                        </div>
+                        <div className="flex items-center justify-between gap-4">
+                          <span className="inline-flex items-center gap-1.5 font-sans text-zinc-600 dark:text-zinc-300">
                             <span className="h-2 w-2 rounded-sm bg-blue-600" />
                             {t('carbon.fabricInStockLabel')}
                           </span>
@@ -323,11 +345,19 @@ export default function OverviewKorScrubGsmCarbon({
                       className="h-full bg-emerald-600 dark:bg-emerald-400"
                       style={{ width: `${Math.min(100, Math.max(0, g.pctDone))}%` }}
                     />
+                    {g.pctArranged > 0 && (
+                      <div
+                        className="h-full bg-indigo-500 dark:bg-indigo-400"
+                        style={{
+                          width: `${Math.min(Math.max(0, 100 - g.pctDone), g.pctArranged)}%`,
+                        }}
+                      />
+                    )}
                     {stockBarPct > 0 && (
                       <div
                         className="h-full bg-blue-600 dark:bg-blue-400"
                         style={{
-                          width: `${Math.min(Math.max(0, 100 - g.pctDone), stockBarPct)}%`,
+                          width: `${Math.min(Math.max(0, 100 - g.pctDone - g.pctArranged), stockBarPct)}%`,
                         }}
                       />
                     )}
@@ -357,9 +387,10 @@ function SegmentDonutCard({
   className,
   t,
 }) {
-  // 3-State Donut: Delivered to Sewing (Emerald/Teal) + Fabric WH Stock (Blue) + Remaining Shortage (Zinc)
+  // 4-State Donut: Delivered to Sewing (Emerald/Teal) + Prepared WgtArrange (Indigo) + Fabric WH Stock (Blue) + Remaining Shortage (Zinc)
   const slices = [
     { name: t('carbon.deliveredSewingLabel'), value: Math.round(stats.deliveredKg), color: primaryColor },
+    { name: t('carbon.fabricBalanceArranged'), value: Math.round(stats.arrangedPendingKg || 0), color: '#6366f1' },
     { name: t('carbon.fabricInStockLabel'), value: Math.round(stats.stockAppliedKg), color: '#2563eb' },
     { name: t('carbon.fabricShortageCol'), value: Math.round(stats.shortageKg), color: '#e4e4e7' },
   ].filter((s) => s.value > 0);
@@ -438,6 +469,15 @@ function SegmentDonutCard({
               </span>
               <span className="font-mono font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
                 {formatNumber(stats.deliveredKg, 1)} kg ({stats.pctDone.toFixed(1)}%)
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-300">
+                <span className="h-2 w-2 rounded-full bg-indigo-500" />
+                {t('carbon.fabricArrangedCol')}
+              </span>
+              <span className="font-mono font-semibold tabular-nums text-indigo-700 dark:text-indigo-400">
+                {formatNumber(stats.arrangedPendingKg || 0, 1)} kg ({(stats.pctArranged || 0).toFixed(1)}%)
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">

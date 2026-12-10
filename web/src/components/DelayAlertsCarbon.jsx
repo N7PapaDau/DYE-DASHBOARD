@@ -32,7 +32,7 @@ import {
   BarChart3,
   X,
 } from 'lucide-react';
-import { formatNumber } from '../utils/dataParser';
+import { formatNumber, getOrderFabricMetrics } from '../utils/dataParser';
 import { downloadCsv } from '../utils/exportExcel';
 
 export default function DelayAlertsCarbon({
@@ -112,13 +112,10 @@ export default function DelayAlertsCarbon({
       if (r.alertLevel !== 'overdue' && r.alertLevel !== 'urgent') continue;
 
       const rowStockKg = stockByOrderId?.get(r.id) || 0;
-      const rowInDyeKg = Math.max(
-        0,
-        Math.min(r.wgtWorksheet, Math.max(r.wgtArrange, r.wgtProduct)) - r.wgtInboundWHSW
-      );
+      const { neededFabricKg } = getOrderFabricMetrics(r);
       const waitingFabricKg = Math.min(
         r.remainingKg,
-        Math.max(0, r.remainingKg - rowInDyeKg - rowStockKg)
+        Math.max(0, neededFabricKg - rowStockKg)
       );
       const isWaitingFabric = waitingFabricKg > 1;
 
